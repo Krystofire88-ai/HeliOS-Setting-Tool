@@ -21,6 +21,8 @@ fn qt_colors(accent: &str) -> String {
     format!("[ColorScheme]\nactive_colors={}{accent}\n", "#040d12, ".repeat(21))
 }
 
+const OBS: &str = ".config/obs-studio/themes/HeliOS.ovt";
+
 struct Home(PathBuf);
 
 impl Home {
@@ -35,6 +37,7 @@ impl Home {
             ".config/zen/profiles.ini",
             "[Profile0]\nPath=abc.Default (release)\nDefault=1\n\n[Install1]\nDefault=abc.Default (release)\n",
         );
+        home.write(OBS, include_str!("../extras/HeliOS.ovt"));
         home.write(ZEN, ZEN_STYLE);
         home.write(
             ZEN_SWITCH,
@@ -103,6 +106,7 @@ impl Home {
             ".config/qt6ct/qt6ct.conf",
             ".config/qt6ct/colors/noctalia.conf",
             ZEN,
+            OBS,
             "gnome",
         ]
         .map(|f| self.read(f))
@@ -127,6 +131,7 @@ fn set_reaches_every_program_and_undo_restores_every_byte() {
     assert_eq!(home.read(".config/kitty/current-theme.conf"), KITTY.replace("#F00D2B", "#3a8be0"));
     assert!(home.read(".config/gtk-4.0/noctalia.css").contains("#3a8be0"));
     assert_eq!(home.read(".config/qt6ct/colors/noctalia.conf"), qt_colors("#3a8be0"));
+    assert!(home.read(OBS).contains("--primary: #3a8be0;"));
     let zen = home.read(ZEN);
     assert!(
         zen.starts_with(ZEN_STYLE) && zen.contains("--zen-primary-color: #3a8be0 !important"),

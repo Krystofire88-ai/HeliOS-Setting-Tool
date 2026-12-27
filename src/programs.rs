@@ -51,15 +51,24 @@ pub struct Spot {
 /// What `current` says when a file has no accent yet, but may get one.
 pub const NONE_YET: &str = "no accent yet";
 
+const OBS_STYLE: &str = "obs-studio/themes/HeliOS.ovt";
+
 const ZEN_LINES: &str = "
 /* Written by helios. The accent comes from ~/Settings/system */
 :root:not([zen-private-window='true']), zen-workspace { --zen-primary-color: {accent} !important; }
 ";
 
 /// Programs that need a step from you first. `helios` says so instead of keeping quiet.
-pub fn not_set_up(home: &Path) -> Option<&'static str> {
-    let ready = home.join(".config/qt6ct/colors/noctalia.conf").exists();
-    (!ready).then_some("Qt apps (README, \"Qt apps\")")
+pub fn not_set_up(home: &Path) -> Vec<&'static str> {
+    let has = |path: &str| home.join(".config").join(path).exists();
+    let mut names = vec![];
+    if !has("qt6ct/colors/noctalia.conf") {
+        names.push("Qt apps (see README)");
+    }
+    if has("obs-studio") && !has(OBS_STYLE) {
+        names.push("OBS (see README)");
+    }
+    names
 }
 
 pub fn all(home: &Path) -> Vec<Program> {
@@ -123,6 +132,11 @@ pub fn all(home: &Path) -> Vec<Program> {
                 add: "",
             },
             note: "",
+        },
+        Program {
+            name: "OBS",
+            kind: Kind::File { spot: spot(OBS_STYLE, &["--primary"], "/*"), reload: &[], add: "" },
+            note: "after you restart it",
         },
         Program { name: "GNOME", kind: Kind::Gnome, note: "" },
     ]);

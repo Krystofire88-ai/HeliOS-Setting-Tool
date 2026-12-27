@@ -164,8 +164,8 @@ impl Helios {
         for p in programs.iter().filter(|p| matches!(p.kind, Kind::Follower { .. })) {
             complete &= report(p, wait_for(p, &new.to_string()));
         }
-        if let Some(names) = programs::not_set_up(&self.home) {
-            println!("  not set up   {names}");
+        for name in programs::not_set_up(&self.home) {
+            println!("  not set up   {name}");
         }
         self.remember(new)?;
         Ok(complete)
@@ -269,8 +269,8 @@ impl Helios {
                 }
             }
         }
-        if let Some(names) = programs::not_set_up(&self.home) {
-            println!("  not set up   {names}");
+        for name in programs::not_set_up(&self.home) {
+            println!("  not set up   {name}");
         }
         if !complete {
             println!("\nBring them in line with:  helios apply");

@@ -10,6 +10,7 @@ CachyOS with niri and Noctalia.
       changed      kitty (the cursor)
       changed      anyrun
       changed      GNOME
+      changed      OBS (after you restart it)
       changed      Zen (after you restart it)
       changed      GTK 4 (through Noctalia, open windows after reopening them)
       changed      Qt 6 (through Noctalia, open windows after 3 seconds)
@@ -60,7 +61,14 @@ gave a workspace stay yours. Buttons, marks and other accents follow.
 4. Add `QT_QPA_PLATFORMTHEME "qt5ct"` to `environment` in niri's config. Both versions understand that name.
    It counts for programs started afterwards.
 
-Some Qt apps bring their own look. In OBS, choose the theme "System" in Settings, Appearance.
+### OBS
+
+OBS has a look of its own and ignores Qt's colors. This style follows the accent:
+
+    mkdir -p ~/.config/obs-studio/themes
+    cp extras/HeliOS.ovt ~/.config/obs-studio/themes/
+
+Then choose it in OBS: Settings, Appearance, theme "Yami", style "HeliOS".
 
 ## How it works
 

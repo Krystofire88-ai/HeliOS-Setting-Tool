@@ -1,0 +1,21 @@
+/* An OBS style that follows your accent. helios changes the color after `--primary:`.
+   Copy it to ~/.config/obs-studio/themes and choose it in OBS: Settings, Appearance, Style. */
+
+@OBSThemeMeta {
+    name: 'HeliOS';
+    id: 'org.helios.Accent';
+    extends: 'com.obsproject.Yami';
+    author: 'HeliOS';
+    dark: 'true';
+}
+
+@OBSThemeVars {
+    --primary: #f00d2b;
+    --primary_light: var(--primary);
+    --primary_lighter: var(--primary);
+    --primary_dark: var(--primary);
+    --primary_darker: var(--primary);
+
+    /* Gray while the mouse is over a row, so it differs from the selected one. */
+    --list_item_bg_hover: var(--grey3);
+}
