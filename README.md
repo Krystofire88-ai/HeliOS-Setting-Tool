@@ -98,6 +98,8 @@ Then run `cargo test` and `helios check`.
 
 ## Test
 
+    cargo fmt
+    cargo clippy --all-targets -- -D warnings
     cargo test
 
 The tests run the real program in a throwaway home folder with stand-ins for Noctalia, GNOME and kitty. They never

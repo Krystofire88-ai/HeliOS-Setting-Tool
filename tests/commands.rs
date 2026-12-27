@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const NIRI: &str = "focus-ring {\n    active-color \"#f00d2b\"\n    inactive-color \"#505050\"\n}\n";
+const NIRI: &str =
+    "focus-ring {\n    active-color \"#f00d2b\"\n    inactive-color \"#505050\"\n}\n";
 const PALETTE: &str = "{\n \"dark\": {\n  \"mPrimary\": \"#f00d2b\",\n  \"mHover\": \"#AA010\"\n },\n \"light\": {\n  \"mPrimary\": \"#c4342b\"\n }\n}\n";
 const KITTY: &str = "cursor_trail 3\ncursor #F00D2B\ncolor1 #f00d2b\n";
 
@@ -35,7 +36,10 @@ impl Home {
             "[Profile0]\nPath=abc.Default (release)\nDefault=1\n\n[Install1]\nDefault=abc.Default (release)\n",
         );
         home.write(ZEN, ZEN_STYLE);
-        home.write(ZEN_SWITCH, "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n");
+        home.write(
+            ZEN_SWITCH,
+            "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n",
+        );
         home.write(".config/qt6ct/qt6ct.conf", "[Appearance]\ncustom_palette=true\n");
         home.write(".config/qt6ct/colors/noctalia.conf", &qt_colors("#f00d2b"));
         // The stand-in for Noctalia copies the palette's color into the GTK and Qt files.
@@ -115,13 +119,19 @@ fn set_reaches_every_program_and_undo_restores_every_byte() {
     let (code, text) = home.helios(&["set", "accent", "#3A8BE0"]);
     assert_eq!(code, 0, "{text}");
     assert_eq!(home.read(".config/niri/config.kdl"), NIRI.replace("#f00d2b", "#3a8be0"));
-    assert_eq!(home.read(".config/noctalia/palettes/Theme.json"), PALETTE.replace("#f00d2b", "#3a8be0"));
+    assert_eq!(
+        home.read(".config/noctalia/palettes/Theme.json"),
+        PALETTE.replace("#f00d2b", "#3a8be0")
+    );
     // Only the cursor: a red in the terminal stays red.
     assert_eq!(home.read(".config/kitty/current-theme.conf"), KITTY.replace("#F00D2B", "#3a8be0"));
     assert!(home.read(".config/gtk-4.0/noctalia.css").contains("#3a8be0"));
     assert_eq!(home.read(".config/qt6ct/colors/noctalia.conf"), qt_colors("#3a8be0"));
     let zen = home.read(ZEN);
-    assert!(zen.starts_with(ZEN_STYLE) && zen.contains("--zen-primary-color: #3a8be0 !important"), "{zen}");
+    assert!(
+        zen.starts_with(ZEN_STYLE) && zen.contains("--zen-primary-color: #3a8be0 !important"),
+        "{zen}"
+    );
     assert_eq!(home.read("gnome"), "blue");
     assert!(home.read("Settings/system").contains("accent: #3a8be0"));
     assert_eq!(home.read("pkill.log"), "-USR1 -x kitty\n");
@@ -234,12 +244,9 @@ fn wrong_input_changes_nothing_and_says_how_to_fix_it() {
     let home = Home::new("wrong_input");
     home.helios(&["get", "accent"]);
     let before = home.everything();
-    for words in [
-        &["set", "accent", "red"][..],
-        &["set", "accent"],
-        &["set", "acent", "#111111"],
-        &["udno"],
-    ] {
+    for words in
+        [&["set", "accent", "red"][..], &["set", "accent"], &["set", "acent", "#111111"], &["udno"]]
+    {
         let (code, text) = home.helios(words);
         assert_eq!(code, 1, "{text}");
         assert!(text.contains("fix:"), "{text}");
@@ -253,7 +260,8 @@ fn saving_the_file_applies_it_within_a_second_and_can_be_undone() {
     let home = Home::new("watch");
     home.helios(&["get", "accent"]);
     let before = home.everything();
-    let mut watcher = home.command(&["watch"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut watcher =
+        home.command(&["watch"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(300));
 
     // A typo in another line must not get in the way.

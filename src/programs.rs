@@ -3,8 +3,8 @@
 //! To add a program that keeps its color in a text file, add one `Program` to `all`.
 
 use crate::color::Color;
-use crate::problem::{Problem, Result, problem};
 use crate::files;
+use crate::problem::{Problem, Result, problem};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -74,7 +74,10 @@ pub fn all(home: &Path) -> Vec<Program> {
     let qt = |name, folder: &str| Program {
         name,
         kind: Kind::Follower {
-            spot: Spot { pass: 21, ..spot(&format!("{folder}/colors/noctalia.conf"), &["active_colors"], "#") },
+            spot: Spot {
+                pass: 21,
+                ..spot(&format!("{folder}/colors/noctalia.conf"), &["active_colors"], "#")
+            },
             nudge: Some(config.join(format!("{folder}/{folder}.conf"))),
         },
         note: "through Noctalia, open windows after 3 seconds",
@@ -164,7 +167,8 @@ fn zen(config: &Path) -> Option<Program> {
     let folder = config.join("zen");
     let profiles = files::read(&folder.join("profiles.ini")).ok()?;
     // A profile's own section says `Default=1`. The profile in use stands as a name.
-    let profile = profiles.lines().filter_map(|l| l.strip_prefix("Default=")).find(|p| *p != "1")?;
+    let profile =
+        profiles.lines().filter_map(|l| l.strip_prefix("Default=")).find(|p| *p != "1")?;
     let profile = folder.join(profile);
     let path = profile.join("chrome/userChrome.css");
     let switch = "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);";
@@ -180,7 +184,11 @@ fn zen(config: &Path) -> Option<Program> {
         ))
     } else if path.exists() {
         let steps = vec!["--zen-primary-color"];
-        Kind::File { spot: Spot { path, steps, pass: 0, comment: "/*" }, reload: &[], add: ZEN_LINES }
+        Kind::File {
+            spot: Spot { path, steps, pass: 0, comment: "/*" },
+            reload: &[],
+            add: ZEN_LINES,
+        }
     } else {
         Kind::Blocked(problem(
             "Zen has no file for its look yet",
@@ -296,10 +304,8 @@ pub fn run(command: &[&str]) -> Result<String> {
             "run that line yourself to see more",
         )
     };
-    let out = Command::new(command[0])
-        .args(&command[1..])
-        .output()
-        .map_err(|e| failed(e.to_string()))?;
+    let out =
+        Command::new(command[0]).args(&command[1..]).output().map_err(|e| failed(e.to_string()))?;
     if !out.status.success() {
         return Err(failed(String::from_utf8_lossy(&out.stderr).trim().to_string()));
     }
@@ -331,7 +337,8 @@ mod tests {
     #[test]
     fn passes_over_the_colors_before_it() {
         let text = "active_colors=#111111, #222222, #f00d2b\ndisabled_colors=#333333\n";
-        let mut spot = Spot { path: "x".into(), steps: vec!["active_colors"], pass: 2, comment: "#" };
+        let mut spot =
+            Spot { path: "x".into(), steps: vec!["active_colors"], pass: 2, comment: "#" };
         assert_eq!(&text[spot.find(text).unwrap()], "#f00d2b");
         spot.pass = 3;
         assert!(spot.find(text).is_err());

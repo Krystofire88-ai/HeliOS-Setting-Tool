@@ -51,7 +51,12 @@ fn run(words: &[&str], yes: bool) -> Result<bool> {
         return Ok(true);
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| {
-        problem("your home folder is unknown", "$HOME", "it isn't set", "start helios from a normal login")
+        problem(
+            "your home folder is unknown",
+            "$HOME",
+            "it isn't set",
+            "start helios from a normal login",
+        )
     })?;
     let open = || Helios::open(&home, yes);
 
