@@ -11,6 +11,15 @@ const NIRI: &str = "focus-ring {\n    active-color \"#f00d2b\"\n    inactive-col
 const PALETTE: &str = "{\n \"dark\": {\n  \"mPrimary\": \"#f00d2b\",\n  \"mHover\": \"#AA010\"\n },\n \"light\": {\n  \"mPrimary\": \"#c4342b\"\n }\n}\n";
 const KITTY: &str = "cursor_trail 3\ncursor #F00D2B\ncolor1 #f00d2b\n";
 
+const ZEN: &str = ".config/zen/abc.Default (release)/chrome/userChrome.css";
+const ZEN_SWITCH: &str = ".config/zen/abc.Default (release)/user.js";
+const ZEN_STYLE: &str = "/* my own */\n#urlbar { color: #123456; }\n";
+
+/// Like Noctalia's file for Qt: 21 other colors, then the accent.
+fn qt_colors(accent: &str) -> String {
+    format!("[ColorScheme]\nactive_colors={}{accent}\n", "#040d12, ".repeat(21))
+}
+
 struct Home(PathBuf);
 
 impl Home {
@@ -21,12 +30,21 @@ impl Home {
         home.write(".config/noctalia/palettes/Theme.json", PALETTE);
         home.write(".config/kitty/current-theme.conf", KITTY);
         home.write("gnome", "red");
-        // The stand-in for Noctalia copies the palette's color into the GTK file.
+        home.write(
+            ".config/zen/profiles.ini",
+            "[Profile0]\nPath=abc.Default (release)\nDefault=1\n\n[Install1]\nDefault=abc.Default (release)\n",
+        );
+        home.write(ZEN, ZEN_STYLE);
+        home.write(ZEN_SWITCH, "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n");
+        home.write(".config/qt6ct/qt6ct.conf", "[Appearance]\ncustom_palette=true\n");
+        home.write(".config/qt6ct/colors/noctalia.conf", &qt_colors("#f00d2b"));
+        // The stand-in for Noctalia copies the palette's color into the GTK and Qt files.
         home.program(
             "noctalia",
             "case $2 in color-scheme-get) echo custom Theme;; theme-mode-get) echo dark;; \
              config-reload) c=$(sed -n '3s/.*\"\\(#.*\\)\".*/\\1/p' $HOME/.config/noctalia/palettes/Theme.json); \
-             echo \"@define-color accent_color $c;\" > $HOME/.config/gtk-4.0/noctalia.css;; esac",
+             echo \"@define-color accent_color $c;\" > $HOME/.config/gtk-4.0/noctalia.css; \
+             sed -i \"s/#[0-9a-f]*$/$c/\" $HOME/.config/qt6ct/colors/noctalia.conf;; esac",
         );
         home.write(".config/gtk-4.0/noctalia.css", "@define-color accent_color #f00d2b;\n");
         home.program(
@@ -78,6 +96,9 @@ impl Home {
             ".config/noctalia/palettes/Theme.json",
             ".config/kitty/current-theme.conf",
             ".config/gtk-4.0/noctalia.css",
+            ".config/qt6ct/qt6ct.conf",
+            ".config/qt6ct/colors/noctalia.conf",
+            ZEN,
             "gnome",
         ]
         .map(|f| self.read(f))
@@ -98,6 +119,9 @@ fn set_reaches_every_program_and_undo_restores_every_byte() {
     // Only the cursor: a red in the terminal stays red.
     assert_eq!(home.read(".config/kitty/current-theme.conf"), KITTY.replace("#F00D2B", "#3a8be0"));
     assert!(home.read(".config/gtk-4.0/noctalia.css").contains("#3a8be0"));
+    assert_eq!(home.read(".config/qt6ct/colors/noctalia.conf"), qt_colors("#3a8be0"));
+    let zen = home.read(ZEN);
+    assert!(zen.starts_with(ZEN_STYLE) && zen.contains("--zen-primary-color: #3a8be0 !important"), "{zen}");
     assert_eq!(home.read("gnome"), "blue");
     assert!(home.read("Settings/system").contains("accent: #3a8be0"));
     assert_eq!(home.read("pkill.log"), "-USR1 -x kitty\n");
@@ -107,6 +131,40 @@ fn set_reaches_every_program_and_undo_restores_every_byte() {
     assert_eq!(code, 0, "{text}");
     assert_eq!(home.everything(), before);
     assert!(home.helios(&["undo"]).1.contains("nothing to undo"));
+}
+
+#[test]
+fn open_qt_windows_are_told_by_a_new_settings_file() {
+    use std::os::unix::fs::MetadataExt;
+    let home = Home::new("qt_nudge");
+    let number = || fs::metadata(home.0.join(".config/qt6ct/qt6ct.conf")).unwrap().ino();
+    let old = number();
+    home.helios(&["set", "accent", "#111111"]);
+    assert_ne!(number(), old, "qt6ct only looks again when this file is replaced");
+}
+
+#[test]
+fn zen_without_its_switch_is_reported_and_not_touched() {
+    let home = Home::new("zen_switch");
+    home.write(ZEN_SWITCH, "");
+    let (code, text) = home.helios(&["set", "accent", "#111111"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("FAILED       Zen") && text.contains("add this line there"), "{text}");
+    assert_eq!(home.read(ZEN), ZEN_STYLE);
+}
+
+#[test]
+fn zen_gets_its_line_once_and_undo_keeps_newer_edits() {
+    let home = Home::new("zen");
+    home.helios(&["set", "accent", "#111111"]);
+    home.helios(&["set", "accent", "#222222"]);
+    assert_eq!(home.read(ZEN).matches("--zen-primary-color").count(), 1);
+    home.helios(&["undo"]);
+    assert!(home.read(ZEN).contains("--zen-primary-color: #111111"));
+
+    home.write(ZEN, &(home.read(ZEN) + "#new { }\n"));
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.read(ZEN), format!("{ZEN_STYLE}#new {{ }}\n"));
 }
 
 #[test]

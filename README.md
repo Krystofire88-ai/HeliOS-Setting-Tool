@@ -10,7 +10,10 @@ CachyOS with niri and Noctalia.
       changed      kitty (the cursor)
       changed      anyrun
       changed      GNOME
+      changed      Zen (after you restart it)
       changed      GTK 4 (through Noctalia, open windows after reopening them)
+      changed      Qt 6 (through Noctalia, open windows after 3 seconds)
+      changed      Qt 5 (through Noctalia, open windows after 3 seconds)
 
     $ helios undo
 
@@ -33,6 +36,31 @@ To have the file applied whenever you save it, add this to `~/.config/niri/confi
     spawn-at-startup "helios" "watch"
 
 Put the color in quotes in the terminal: many shells take `#` for the start of a comment.
+
+### Zen
+
+Zen only reads its style file, `chrome/userChrome.css`, if `user.js` in your profile folder contains this line:
+
+    user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+
+`helios` adds two lines to the end of the style file and tells you if something is missing. The background colors you
+gave a workspace stay yours. Buttons, marks and other accents follow.
+
+### Qt apps
+
+1. `sudo pacman -S qt6ct qt5ct`
+2. Switch on the template "Qt" in Noctalia's settings. It writes the colors.
+3. Write `~/.config/qt6ct/qt6ct.conf`, and the same for `qt5ct`, with your own home folder:
+
+       [Appearance]
+       color_scheme_path=/home/you/.config/qt6ct/colors/noctalia.conf
+       custom_palette=true
+       style=Fusion
+
+4. Add `QT_QPA_PLATFORMTHEME "qt5ct"` to `environment` in niri's config. Both versions understand that name.
+   It counts for programs started afterwards.
+
+Some Qt apps bring their own look. In OBS, choose the theme "System" in Settings, Appearance.
 
 ## How it works
 
@@ -58,6 +86,7 @@ In `src/programs.rs`, add this to the list in `all`:
         kind: Kind::File {
             spot: spot("bar/style.conf", &["accent"], "#"),
             reload: &["pkill", "-USR1", "-x", "bar"],   // or &[] if it notices by itself
+            add: "",                                    // or the line to add if there is none yet
         },
         note: "",
     },

@@ -164,7 +164,9 @@ impl Helios {
         for p in programs.iter().filter(|p| matches!(p.kind, Kind::Follower { .. })) {
             complete &= report(p, wait_for(p, &new.to_string()));
         }
-        println!("  doesn't know yet  {}", programs::NOT_YET);
+        if let Some(names) = programs::not_set_up(&self.home) {
+            println!("  not set up   {names}");
+        }
         self.remember(new)?;
         Ok(complete)
     }
@@ -176,14 +178,19 @@ impl Helios {
             return Ok(Outcome::Already);
         }
         let expected = p.wanted(change.old);
-        if current != expected && !self.yes && !ask(p.name, &current, &expected, &wanted) {
+        let chosen = current != expected && current != programs::NONE_YET;
+        if chosen && !self.yes && !ask(p.name, &current, &expected, &wanted) {
             return Ok(Outcome::Skipped(format!("has {current}, helios expected {expected}")));
         }
         match &p.kind {
-            Kind::File { spot, reload } => {
+            Kind::File { spot, reload, add } => {
                 let before = files::read(&spot.path)?;
-                let at = spot.find(&before)?;
-                let after = format!("{}{wanted}{}", &before[..at.start], &before[at.end..]);
+                let after = if current == programs::NONE_YET {
+                    before.clone() + &add.replace("{accent}", &wanted)
+                } else {
+                    let at = spot.find(&before)?;
+                    format!("{}{wanted}{}", &before[..at.start], &before[at.end..])
+                };
                 change.keep(p.name, "before", &before)?;
                 change.keep(p.name, "after", &after)?;
                 files::write(&spot.path, &after)?;
@@ -262,7 +269,9 @@ impl Helios {
                 }
             }
         }
-        println!("  doesn't know yet  {}", programs::NOT_YET);
+        if let Some(names) = programs::not_set_up(&self.home) {
+            println!("  not set up   {names}");
+        }
         if !complete {
             println!("\nBring them in line with:  helios apply");
         }
@@ -286,7 +295,7 @@ impl Helios {
 /// so the newer edits aren't lost.
 fn undo_one(p: &Program, before: &str, after: &str) -> Result<Outcome> {
     match &p.kind {
-        Kind::File { spot, reload } => {
+        Kind::File { spot, reload, .. } => {
             let now = files::read(&spot.path)?;
             let back = if now == after {
                 before.to_string()
@@ -296,8 +305,14 @@ fn undo_one(p: &Program, before: &str, after: &str) -> Result<Outcome> {
                     let has = &now[at];
                     return Ok(Outcome::Skipped(format!("was changed to {has} since, that stays")));
                 }
-                let old = &before[spot.find(before)?];
-                format!("{}{old}{}", &now[..at.start], &now[at.end..])
+                match after.strip_prefix(before) {
+                    // We only added lines at the end, so only those go.
+                    Some(added) => now.replacen(added, "", 1),
+                    None => {
+                        let old = &before[spot.find(before)?];
+                        format!("{}{old}{}", &now[..at.start], &now[at.end..])
+                    }
+                }
             };
             files::write(&spot.path, &back)?;
             tell(reload)?;
@@ -333,6 +348,9 @@ fn wait_for(p: &Program, wanted: &str) -> Result<Outcome> {
     loop {
         let now = p.current()?;
         if now == wanted {
+            if let Kind::Follower { nudge: Some(path), .. } = &p.kind {
+                files::write(path, &files::read(path)?)?;
+            }
             return Ok(Outcome::Changed);
         }
         if start.elapsed() > Duration::from_secs(1) {
