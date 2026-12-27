@@ -1,0 +1,28 @@
+# Settings tool
+
+`helios`: change a setting once, and every program follows, with undo. Runs on CachyOS and niri.
+Spec: `../specs/10-settings-tool.md`. Now building: first version, accent (section 8).
+
+## Commands
+- Build: `.claude/bin/q cargo build --release`
+- Test: `.claude/bin/q cargo test`
+- One test: `.claude/bin/q cargo test <name>`
+- Lints: `.claude/bin/q cargo clippy --all-targets -- -D warnings`
+- Run: `cargo run -- check`
+
+## Layout
+- `src/helios.rs`: what the commands do. `src/main.rs`: reads the command, and `watch`
+- `src/programs.rs`: each program and where it keeps its accent. New programs go here
+- `src/settings.rs`: the settings file. `src/history.rs`: copies for undo
+- `tests/commands.rs`: runs the real program in a throwaway home folder
+
+## Must always hold
+- Before changing a file it didn't write, it keeps a copy. Undo brings back exactly those bytes.
+- It changes only its own lines and leaves everything else in a file alone.
+- One bad line is skipped, the rest still applies.
+- If one program fails, the others still change, and the message names the one that didn't.
+- It never needs `sudo`.
+- Tests never touch the real home folder or the real programs. `cargo run -- set` does, so undo it afterwards.
+
+## Mistakes made before
+<!-- One line each, only after it really happened: what went wrong, what to do instead. -->

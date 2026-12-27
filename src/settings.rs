@@ -1,0 +1,249 @@
+//! Reads the settings file: `[SECTION]`, `key: value`, `$name` and `//` comments.
+//! A line with a mistake is reported and skipped; all others still count.
+
+use crate::color::Color;
+use crate::problem::{Problem, problem};
+use std::collections::HashMap;
+use std::ops::Range;
+
+/// Every setting that exists: section, key.
+const KNOWN: [(&str, &str); 1] = [("LOOK", "accent")];
+
+#[derive(Default)]
+pub struct Settings {
+    pub accent: Option<Color>,
+    /// Where the accent's value stands in the text, so only that is replaced.
+    accent_at: Option<Range<usize>>,
+    pub problems: Vec<Problem>,
+}
+
+pub fn first_file(accent: Color) -> String {
+    format!(
+        "// HeliOS settings. Change a value and save, or use: helios set accent #F00D2B\n\n\
+         [LOOK]\naccent: {accent}\n"
+    )
+}
+
+pub fn parse(text: &str, place: &str) -> Settings {
+    let mut out = Settings::default();
+    let mut section = String::new();
+    let mut variables: HashMap<&str, &str> = HashMap::new();
+    let mut start = 0;
+
+    for (number, line) in text.split_inclusive('\n').enumerate() {
+        let line_start = start;
+        start += line.len();
+        let here = format!("{place}, line {}", number + 1);
+        let code = without_comment(line).trim();
+        if code.is_empty() {
+            continue;
+        }
+
+        if let Some(name) = code.strip_prefix('[') {
+            section = name.trim_end_matches(']').trim().to_string();
+            let sections = ["VARIABLES", "LOOK"];
+            if !code.ends_with(']') {
+                out.problems.push(problem(
+                    format!("`{code}` isn't closed"),
+                    here,
+                    "a section name stands between [ and ]",
+                    format!("write [{section}]"),
+                ));
+            } else if !sections.contains(&section.as_str()) {
+                let fix = suggest(&section, &sections);
+                out.problems.push(problem(
+                    format!("there is no section [{section}]"),
+                    here,
+                    "only known sections are used, so that a typo doesn't go unnoticed",
+                    fix,
+                ));
+            }
+            continue;
+        }
+
+        let Some((key, value)) = code.split_once(':') else {
+            out.problems.push(problem(
+                format!("`{code}` isn't a setting"),
+                here,
+                "a setting is a name, a colon and a value",
+                "write it like this: accent: #F00D2B",
+            ));
+            continue;
+        };
+        let (key, written) = (key.trim(), value.trim());
+
+        if section == "VARIABLES" {
+            variables.insert(key, written);
+            continue;
+        }
+        if !KNOWN.contains(&(section.as_str(), key)) {
+            // In an unknown section the section itself was already reported.
+            let keys: Vec<&str> =
+                KNOWN.iter().filter(|(s, _)| *s == section).map(|(_, k)| *k).collect();
+            if !keys.is_empty() || section.is_empty() {
+                let (why, fix) = if section.is_empty() {
+                    ("it stands before the first section".into(), "put it below [LOOK]".into())
+                } else {
+                    (format!("[{section}] has no setting with this name"), suggest(key, &keys))
+                };
+                out.problems.push(problem(format!("`{key}` isn't known"), here, why, fix));
+            }
+            continue;
+        }
+
+        let value = match written.strip_prefix('$') {
+            None => written,
+            Some(name) => match variables.get(name) {
+                Some(value) => value,
+                None => {
+                    let names: Vec<&str> = variables.keys().copied().collect();
+                    out.problems.push(problem(
+                        format!("`${name}` isn't known"),
+                        here,
+                        "no line above it in [VARIABLES] gives it a value",
+                        suggest(name, &names),
+                    ));
+                    continue;
+                }
+            },
+        };
+        match Color::parse(value) {
+            Some(color) => {
+                let from = line_start + line.find(':').unwrap() + 1;
+                let from = from + text[from..].find(written).unwrap();
+                out.accent = Some(color);
+                out.accent_at = Some(from..from + written.len());
+            }
+            None => out.problems.push(problem(
+                format!("`{value}` isn't a color"),
+                here,
+                "a color is # and then 3 or 6 of the characters 0-9 and a-f",
+                "write it like this: accent: #F00D2B",
+            )),
+        }
+    }
+    out
+}
+
+/// The same text with another accent. Everything else stays as it is.
+pub fn with_accent(text: &str, accent: Color) -> String {
+    if let Some(at) = parse(text, "").accent_at {
+        return format!("{}{accent}{}", &text[..at.start], &text[at.end..]);
+    }
+    // No usable accent line yet: add one right below [LOOK], or both at the end.
+    let mut out = String::new();
+    let mut added = false;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        if !added && without_comment(line).trim() == "[LOOK]" {
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&format!("accent: {accent}\n"));
+            added = true;
+        }
+    }
+    if !added {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("\n[LOOK]\naccent: {accent}\n"));
+    }
+    out
+}
+
+/// `//` starts a comment at the start of a line or after a space, so `https://` stays whole.
+fn without_comment(line: &str) -> &str {
+    let mut before = ' ';
+    for (i, c) in line.char_indices() {
+        if line[i..].starts_with("//") && before.is_whitespace() {
+            return &line[..i];
+        }
+        before = c;
+    }
+    line
+}
+
+/// "did you mean ...?" if something is close, otherwise the full list.
+pub fn suggest(word: &str, known: &[&str]) -> String {
+    let near = known
+        .iter()
+        .map(|k| (distance(&word.to_lowercase(), &k.to_lowercase()), k))
+        .min()
+        .filter(|(d, k)| *d <= k.len().div_ceil(3));
+    match near {
+        Some((_, k)) => format!("did you mean `{k}`?"),
+        None if known.is_empty() => "remove it, or define it first".into(),
+        None => format!("these exist: {}", known.join(", ")),
+    }
+}
+
+/// How many letters have to be added, removed or changed to turn `a` into `b`.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let change = corner + usize::from(x != *y);
+            corner = row[j + 1];
+            row[j + 1] = change.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn accent(text: &str) -> Option<String> {
+        parse(text, "system").accent.map(|c| c.to_string())
+    }
+
+    #[test]
+    fn reads_values_variables_and_comments() {
+        assert_eq!(accent("[LOOK]\naccent: #F00D2B").unwrap(), "#f00d2b");
+        assert_eq!(accent("[LOOK]\n  accent:#f80 // orange\n").unwrap(), "#ff8800");
+        assert_eq!(accent("[VARIABLES]\nred: #F00D2B\n[LOOK]\naccent: $red\n").unwrap(), "#f00d2b");
+        assert_eq!(accent("// accent: #111111\n[LOOK]\n"), None);
+    }
+
+    #[test]
+    fn one_bad_line_does_not_stop_the_others() {
+        let s = parse("[LOOK]\naccnet: #111111\nwhat\naccent: #F00D2B\n", "system");
+        assert!(s.accent.is_some());
+        assert_eq!(s.problems.len(), 2);
+        assert_eq!(s.problems[0].place, "system, line 2");
+        assert_eq!(s.problems[0].fix, "did you mean `accent`?");
+    }
+
+    #[test]
+    fn explains_every_kind_of_mistake() {
+        for (text, what) in [
+            ("[LOOK\n", "isn't closed"),
+            ("[LOKO]\naccent: #111111\n", "no section [LOKO]"),
+            ("accent: #111111\n", "isn't known"),
+            ("[LOOK]\naccent: red\n", "isn't a color"),
+            ("[LOOK]\naccent: #AA010\n", "isn't a color"),
+            ("[LOOK]\naccent:\n", "isn't a color"),
+            ("[LOOK]\naccent: $rde\n", "isn't known"),
+        ] {
+            let s = parse(text, "system");
+            assert_eq!(s.problems.len(), 1, "{text}");
+            assert!(s.problems[0].what.contains(what), "{text}: {}", s.problems[0].what);
+        }
+    }
+
+    #[test]
+    fn replaces_only_the_value() {
+        let c = Color(1, 2, 3);
+        assert_eq!(
+            with_accent("// mine\n[LOOK]\n accent :  #F00D2B  // red\nx\n", c),
+            "// mine\n[LOOK]\n accent :  #010203  // red\nx\n"
+        );
+        assert_eq!(with_accent("[LOOK]", c), "[LOOK]\naccent: #010203\n");
+        assert_eq!(with_accent("", c), "\n[LOOK]\naccent: #010203\n");
+    }
+}

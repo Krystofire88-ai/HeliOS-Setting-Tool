@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# q: run a build/test command, keep the full log on disk, print only what matters.
+#   success -> one status line (plus test summary and warning count)
+#   failure -> first unique diagnostics with context, then the log path
+# Exit code is always the wrapped command's exit code.
+# Tunables: Q_BLOCKS (5), Q_CONTEXT (12), Q_LINES (60), Q_WIDTH (240)
+set -u
+[ $# -gt 0 ] || { echo "usage: q <command> [args...]" >&2; exit 2; }
+
+# The project folder is two levels above this script, with or without git.
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+dir="$root/.claude/q"
+mkdir -p "$dir" && [ -e "$dir/.gitignore" ] || echo '*' > "$dir/.gitignore"
+log="$dir/$(date +%m%d-%H%M%S)-$$.log"
+
+start=$(date +%s)
+{ "$@" >"$log" 2>&1; } 2>/dev/null
+rc=$?
+secs=$(( $(date +%s) - start ))
+
+# Drop ANSI colours and carriage-return progress bars.
+sed -i -E $'s/\x1b\\[[0-9;?]*[a-zA-Z]//g; s/.*\r([^\r])/\\1/; s/\r$//' "$log"
+
+# Keep the 20 newest logs.
+ls -1t "$dir"/*.log 2>/dev/null | tail -n +21 | while IFS= read -r old; do rm -f -- "$old"; done
+
+rel=${log#"$PWD"/}
+total=$(wc -l < "$log")
+warn_lines=$(grep -E '(^|: )warning(\[[^]]*\])?:' "$log" | grep -vE 'generated [0-9]+ warning')
+warns=$(grep -c . <<<"$warn_lines")
+
+if [ "$rc" -eq 0 ]; then
+  echo "ok ${secs}s, ${warns} warnings, ${total} lines in ${rel}"
+  grep -E '^test result:|tests passed|^(ok|PASS)[[:space:]]|[0-9]+ passed' "$log" | tail -n 3
+  [ "$warns" -gt 0 ] && sort -u <<<"$warn_lines" | head -n 3 | cut -c "1-${Q_WIDTH:-240}"
+  exit 0
+fi
+
+sig=""; [ "$rc" -gt 128 ] && sig=" (SIG$(kill -l $((rc - 128)) 2>/dev/null))"
+echo "FAIL rc=${rc}${sig} ${secs}s, ${total} lines in ${rel}"
+awk -v maxb="${Q_BLOCKS:-5}" -v ctx="${Q_CONTEXT:-12}" -v maxl="${Q_LINES:-60}" -v w="${Q_WIDTH:-240}" '
+  function hit(s) {
+    if (s ~ /^error: (could not compile|test failed|[0-9]+ targets? failed)/) return 0
+    return s ~ /^error(\[[^]]*\])?:/ || s ~ /: (fatal |internal compiler )?error:/ ||
+           s ~ /undefined (reference|symbol)/ || s ~ /multiple definition of/ ||
+           s ~ /relocation .* (out of range|truncated)/ || s ~ /will not fit in region/ ||
+           s ~ /panicked at/ || s ~ /Sanitizer:/ || s ~ /runtime error:/ ||
+           s ~ /[Aa]ssertion .*failed/ || s ~ /Segmentation fault|Illegal instruction|Bus error/ ||
+           s ~ /^--- FAIL|\*\*\*(Failed|Exception|Timeout)/ || s ~ /^FAILED / ||
+           s ~ /BUG:|Oops:|Kernel panic/ || s ~ /^==[0-9]+== (Invalid|Conditional|Use of)/
+  }
+  # C++ templates: the useful line is your own file, printed before the error.
+  /required from here/ { from = $0 }
+  # A panic already covers the assertion line that follows it.
+  hit($0) && !(left > 0 && $0 ~ /^assertion /) {
+    total++
+    if (seen[$0]++) { left = 0; from = ""; next }
+    blocks++
+    left = (blocks <= maxb) ? ctx + 1 : 0
+    if ($0 ~ /^SUMMARY:/ && left) left = 1
+    if (left && blocks > 1 && out < maxl) { print ""; out++ }
+    if (left && from != "" && out < maxl) { print substr(from, 1, w); out++ }
+    from = ""
+  }
+  left > 0 {
+    if ($0 ~ /^[[:space:]]*$|^In file included from|In instantiation of|note:.*candidate/) { left = 0; next }
+    if (out < maxl) { print substr($0, 1, w); out++ }
+    left--
+  }
+  END {
+    if (!total) exit 3
+    if (blocks > maxb) printf "\n(+%d more distinct diagnostics in the log)\n", blocks - maxb
+  }' "$log"
+
+# Nothing recognised: fall back to the tail.
+if [ $? -eq 3 ]; then
+  echo "(no known diagnostic pattern, last 25 lines)"
+  tail -n 25 "$log" | cut -c "1-${Q_WIDTH:-240}"
+fi
+exit "$rc"

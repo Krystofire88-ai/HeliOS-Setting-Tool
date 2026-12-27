@@ -1,0 +1,8 @@
+[package]
+name = "helios"
+version = "0.1.0"
+edition = "2024"
+description = "Change a setting once, and every program follows"
+
+[profile.release]
+strip = true
