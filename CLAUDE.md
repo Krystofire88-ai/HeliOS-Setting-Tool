@@ -1,7 +1,7 @@
 # Settings tool
 
 `helios`: change a setting once, and every program follows, with undo. Runs on CachyOS and niri.
-Spec: `../specs/10-settings-tool.md`. Now building: first version, accent (section 8).
+Spec: `../specs/10-settings-tool.md`. Accent built for every program. Next: cursor, after two days of use (section 5).
 
 ## Commands
 - Build: `.claude/bin/q cargo build --release`
