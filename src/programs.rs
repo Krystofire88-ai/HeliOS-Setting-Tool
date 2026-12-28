@@ -1,10 +1,10 @@
-//! Which programs follow the accent, and where each one keeps it.
-//!
-//! To add a program that keeps its color in a text file, add one `Program` to `all`.
+//! What a program is, and how its value is read and written.
+//! Which programs follow a setting stands in that setting's own file, in `settings/`.
 
 use crate::color::Color;
 use crate::files;
 use crate::problem::{Problem, Result, problem};
+use crate::settings::startup;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,12 +17,12 @@ pub struct Program {
 }
 
 pub enum Kind {
-    /// The color stands in a file we may change.
+    /// The value stands in a file we may change.
     File {
-        spot: Spot,
+        place: Place,
         reload: &'static [&'static str],
-        /// Written at the end of the file if it has no accent yet, with the color
-        /// in place of `{accent}`. Empty if the color must already be there.
+        /// Written at the end of the file if it has no value yet, with the value
+        /// in place of `{value}`. Empty if one must already be there.
         add: &'static str,
     },
     /// Another program writes this file. We only look whether it followed.
@@ -31,198 +31,94 @@ pub enum Kind {
         /// A file to write again unchanged, for apps that only notice when this one is new.
         nudge: Option<PathBuf>,
     },
-    /// GNOME's own setting, which only takes a color name.
-    Gnome,
+    /// One of GNOME's own settings, which GTK apps read.
+    Gnome {
+        key: &'static str,
+        part: Part,
+        /// GNOME's word for our value.
+        translate: fn(&str) -> String,
+    },
     /// It is installed, but can't be changed right now.
     Blocked(Problem),
 }
 
-/// Where a color stands: go down the lines until every step was found in order.
-/// The color is the first one after the last step, on the same line.
+/// GNOME keeps the font and its size in one text: 'Adwaita Sans 11'.
+pub enum Part {
+    All,
+    Name,
+    Size,
+}
+
+pub enum Place {
+    Spot(Spot),
+    /// The lines in niri's file that start programs.
+    Startup(PathBuf),
+}
+
+pub enum Shape {
+    /// The first `#abc` or `#aabbcc` after the last step.
+    Color,
+    /// What stands between quotes, or the rest of the line. A `=` or `:` before it is skipped.
+    Text,
+}
+
+/// Where a value stands: go down the lines until every step was found in order.
+/// The value comes after the last step, on the same line.
 pub struct Spot {
     pub path: PathBuf,
     pub steps: Vec<&'static str>,
+    pub shape: Shape,
     /// How many colors to pass over first. Only lists of colors need this.
     pub pass: usize,
     /// Lines starting with this are comments and are skipped.
     pub comment: &'static str,
 }
 
-/// What `current` says when a file has no accent yet, but may get one.
-pub const NONE_YET: &str = "no accent yet";
+/// What `current` says when a file has no value yet, but may get one.
+pub const NONE_YET: &str = "nothing yet";
 
-const OBS_STYLE: &str = "obs-studio/themes/HeliOS.ovt";
-
-const ZEN_LINES: &str = "
-/* Written by helios. The accent comes from ~/Settings/system */
-:root:not([zen-private-window='true']), zen-workspace { --zen-primary-color: {accent} !important; }
-";
-
-/// Programs that need a step from you first. `helios` says so instead of keeping quiet.
-pub fn not_set_up(home: &Path) -> Vec<&'static str> {
-    let has = |path: &str| home.join(".config").join(path).exists();
-    let mut names = vec![];
-    if !has("qt6ct/colors/noctalia.conf") {
-        names.push("Qt apps (see README)");
+impl Place {
+    pub fn path(&self) -> &Path {
+        match self {
+            Place::Spot(spot) => &spot.path,
+            Place::Startup(path) => path,
+        }
     }
-    if has("obs-studio") && !has(OBS_STYLE) {
-        names.push("OBS (see README)");
+
+    /// The value exactly as it is written.
+    pub fn get(&self, text: &str) -> Result<String> {
+        match self {
+            Place::Spot(spot) => Ok(text[spot.find(text)?].to_string()),
+            Place::Startup(path) => startup::read(text, path),
+        }
     }
-    names
-}
 
-pub fn all(home: &Path) -> Vec<Program> {
-    let config = home.join(".config");
-    let spot = |path: &str, steps: &[&'static str], comment| Spot {
-        path: config.join(path),
-        steps: steps.to_vec(),
-        pass: 0,
-        comment,
-    };
-    // Noctalia lists 22 colors in a row there. The accent is the last one.
-    let qt = |name, folder: &str| Program {
-        name,
-        kind: Kind::Follower {
-            spot: Spot {
-                pass: 21,
-                ..spot(&format!("{folder}/colors/noctalia.conf"), &["active_colors"], "#")
-            },
-            nudge: Some(config.join(format!("{folder}/{folder}.conf"))),
-        },
-        note: "through Noctalia, open windows after 3 seconds",
-    };
-
-    let mut programs = vec![];
-    programs.extend(noctalia(&config));
-    programs.extend([
-        Program {
-            name: "GTK 4",
-            kind: Kind::Follower {
-                spot: spot("gtk-4.0/noctalia.css", &["@define-color accent_color"], "/*"),
-                nudge: None,
-            },
-            note: "through Noctalia, open windows after reopening them",
-        },
-        qt("Qt 6", "qt6ct"),
-        qt("Qt 5", "qt5ct"),
-        Program {
-            name: "niri",
-            kind: Kind::File {
-                spot: spot("niri/config.kdl", &["focus-ring", "active-color"], "//"),
-                reload: &[], // niri notices by itself
-                add: "",
-            },
-            note: "",
-        },
-        Program {
-            name: "kitty",
-            kind: Kind::File {
-                spot: spot("kitty/current-theme.conf", &["cursor"], "#"),
-                // This signal is kitty's own way to say "read your settings again".
-                reload: &["pkill", "-USR1", "-x", "kitty"],
-                add: "",
-            },
-            note: "the cursor",
-        },
-        Program {
-            name: "anyrun",
-            kind: Kind::File {
-                spot: spot("anyrun/style.css", &["@define-color accent"], "/*"),
-                reload: &[], // it starts fresh every time
-                add: "",
-            },
-            note: "",
-        },
-        Program {
-            name: "OBS",
-            kind: Kind::File { spot: spot(OBS_STYLE, &["--primary"], "/*"), reload: &[], add: "" },
-            note: "after you restart it",
-        },
-        Program { name: "GNOME", kind: Kind::Gnome, note: "" },
-    ]);
-    programs.extend(zen(&config));
-    programs.retain(|p| match &p.kind {
-        Kind::File { spot, .. } | Kind::Follower { spot, .. } => spot.path.exists(),
-        Kind::Gnome => gnome_accent().is_ok(),
-        Kind::Blocked(_) => true,
-    });
-    programs
-}
-
-/// Noctalia keeps its colors in a palette, once for dark and once for light mode.
-fn noctalia(config: &Path) -> Option<Program> {
-    let scheme = run(&["noctalia", "msg", "color-scheme-get"]).ok()?;
-    let kind = match scheme.split_once(' ') {
-        Some(("custom", name)) => {
-            let light = run(&["noctalia", "msg", "theme-mode-get"]).is_ok_and(|m| m == "light");
-            Kind::File {
-                spot: Spot {
-                    path: config.join(format!("noctalia/palettes/{name}.json")),
-                    steps: vec![if light { "\"light\"" } else { "\"dark\"" }, "\"mPrimary\""],
-                    pass: 0,
-                    comment: "//",
-                },
-                reload: &["noctalia", "msg", "config-reload"],
-                add: "",
+    /// The same text with another value. Everything else stays as it is.
+    pub fn put(&self, text: &str, value: &str) -> Result<String> {
+        match self {
+            Place::Spot(spot) => {
+                let at = spot.find(text)?;
+                Ok(format!("{}{value}{}", &text[..at.start], &text[at.end..]))
             }
+            Place::Startup(_) => Ok(startup::write(text, value)),
         }
-        _ => Kind::Blocked(problem(
-            "Noctalia's accent can't be changed",
-            format!("Noctalia uses the color scheme \"{scheme}\""),
-            "only a palette of your own has a file that can be changed",
-            "choose a custom palette in Noctalia's settings",
-        )),
-    };
-    Some(Program { name: "Noctalia", kind, note: "" })
-}
-
-/// Zen reads `userChrome.css` from your profile, once, when it starts.
-fn zen(config: &Path) -> Option<Program> {
-    let folder = config.join("zen");
-    let profiles = files::read(&folder.join("profiles.ini")).ok()?;
-    // A profile's own section says `Default=1`. The profile in use stands as a name.
-    let profile =
-        profiles.lines().filter_map(|l| l.strip_prefix("Default=")).find(|p| *p != "1")?;
-    let profile = folder.join(profile);
-    let path = profile.join("chrome/userChrome.css");
-    let switch = "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);";
-    let is_on = ["user.js", "prefs.js"]
-        .iter()
-        .any(|file| files::read(&profile.join(file)).is_ok_and(|text| text.contains(switch)));
-    let kind = if !is_on {
-        Kind::Blocked(problem(
-            "Zen doesn't read its style file",
-            profile.join("user.js").display().to_string(),
-            "Zen ignores chrome/userChrome.css until a setting allows it",
-            format!("add this line there, restart Zen and run `helios apply`:\n{switch}"),
-        ))
-    } else if path.exists() {
-        let steps = vec!["--zen-primary-color"];
-        Kind::File {
-            spot: Spot { path, steps, pass: 0, comment: "/*" },
-            reload: &[],
-            add: ZEN_LINES,
-        }
-    } else {
-        Kind::Blocked(problem(
-            "Zen has no file for its look yet",
-            path.display().to_string(),
-            "helios only changes files that exist, so that undo can put them back",
-            "create it, empty, and run `helios apply`",
-        ))
-    };
-    Some(Program { name: "Zen", kind, note: "after you restart it" })
+    }
 }
 
 impl Spot {
     pub fn find(&self, text: &str) -> Result<Range<usize>> {
         let mut steps = self.steps.iter().peekable();
         let mut start = 0;
+        let mut in_section = false;
         for line in text.split_inclusive('\n') {
             let line_start = start;
             start += line.len();
             if line.trim_start().starts_with(self.comment) {
                 continue;
+            }
+            // `[shell]` ends where the next `[...]` begins.
+            if in_section && line.trim_start().starts_with('[') {
+                break;
             }
             let mut at = 0;
             while let Some(step) = steps.peek() {
@@ -230,9 +126,14 @@ impl Spot {
                     Some(end) => at += end,
                     None => break,
                 }
+                in_section |= step.starts_with('[');
                 steps.next();
             }
             if steps.peek().is_none() {
+                if let Shape::Text = self.shape {
+                    let Some(found) = text_value(&line[at..]) else { break };
+                    return Ok(line_start + at + found.start..line_start + at + found.end);
+                }
                 let Some((hash, _)) = line[at..].match_indices('#').nth(self.pass) else { break };
                 let from = at + hash;
                 let digits = line[from + 1..].bytes().take_while(u8::is_ascii_alphanumeric).count();
@@ -240,16 +141,20 @@ impl Spot {
             }
         }
         Err(problem(
-            "the accent isn't where it should be",
+            "a value isn't where it should be",
             self.path.display().to_string(),
-            format!("no color was found after `{}`", self.steps.join("`, then `")),
-            "add that line again, or tell helios the new place in src/programs.rs",
+            format!("nothing was found after `{}`", self.steps.join("`, then `")),
+            "add that line again, or tell helios the new place in src/settings/",
         ))
     }
 
-    pub fn color(&self, text: &str) -> Result<Color> {
+    /// The value in the one way helios writes it, so that `#F00` and `#ff0000` are equal.
+    fn value(&self, text: &str) -> Result<String> {
         let found = &text[self.find(text)?];
-        Color::parse(found).ok_or_else(|| {
+        if let Shape::Text = self.shape {
+            return Ok(found.to_string());
+        }
+        Color::parse(found).map(|c| c.to_string()).ok_or_else(|| {
             problem(
                 format!("`{found}` isn't a color"),
                 self.path.display().to_string(),
@@ -258,6 +163,16 @@ impl Spot {
             )
         })
     }
+}
+
+fn text_value(rest: &str) -> Option<Range<usize>> {
+    let from = rest.find(|c: char| !c.is_whitespace() && c != '=' && c != ':')?;
+    let value = &rest[from..];
+    let (from, length) = match value.strip_prefix('"') {
+        Some(quoted) => (from + 1, quoted.find('"')?),
+        None => (from, value.trim_end().len()),
+    };
+    Some(from..from + length)
 }
 
 /// The end of `word` in `line`, but only as a whole word:
@@ -272,40 +187,71 @@ fn find_word(line: &str, word: &str) -> Option<usize> {
 }
 
 impl Program {
-    /// What the program has now, as text: a color, or a name for GNOME.
+    /// What the program has now, as text.
     pub fn current(&self) -> Result<String> {
         match &self.kind {
-            Kind::File { spot, add, .. } if !add.is_empty() => {
-                let text = files::read(&spot.path)?;
-                match spot.find(&text) {
-                    Ok(_) => Ok(spot.color(&text)?.to_string()),
-                    Err(_) => Ok(NONE_YET.into()),
+            Kind::File { place, add, .. } => {
+                let text = files::read(place.path())?;
+                if !add.is_empty() && place.get(&text).is_err() {
+                    return Ok(NONE_YET.into());
+                }
+                match place {
+                    Place::Spot(spot) => spot.value(&text),
+                    Place::Startup(_) => place.get(&text),
                 }
             }
-            Kind::File { spot, .. } | Kind::Follower { spot, .. } => {
-                Ok(spot.color(&files::read(&spot.path)?)?.to_string())
+            Kind::Follower { spot, .. } => spot.value(&files::read(&spot.path)?),
+            Kind::Gnome { key, part, .. } => {
+                let all = gnome(key)?;
+                Ok(match (part, name_and_size(&all)) {
+                    (Part::Name, (name, _)) => name.into(),
+                    (Part::Size, (_, size)) => size.into(),
+                    (Part::All, _) => all,
+                })
             }
-            Kind::Gnome => gnome_accent(),
             Kind::Blocked(problem) => Err(problem.clone()),
         }
     }
 
-    /// What the program should have for this accent.
-    pub fn wanted(&self, accent: Color) -> String {
+    /// What the program should have for this value.
+    pub fn wanted(&self, value: &str) -> String {
         match self.kind {
-            Kind::Gnome => accent.nearest_gnome_name().to_string(),
-            _ => accent.to_string(),
+            Kind::Gnome { translate, .. } => translate(value),
+            _ => value.to_string(),
+        }
+    }
+
+    /// False if the program isn't on this computer.
+    pub fn exists(&self) -> bool {
+        match &self.kind {
+            Kind::File { place, .. } => place.path().exists(),
+            Kind::Follower { spot, .. } => spot.path.exists(),
+            Kind::Gnome { key, .. } => gnome(key).is_ok(),
+            Kind::Blocked(_) => true,
         }
     }
 }
 
-fn gnome_accent() -> Result<String> {
-    run(&["gsettings", "get", "org.gnome.desktop.interface", "accent-color"])
+fn gnome(key: &str) -> Result<String> {
+    run(&["gsettings", "get", "org.gnome.desktop.interface", key])
         .map(|v| v.trim_matches('\'').to_string())
 }
 
-pub fn set_gnome_accent(name: &str) -> Result<()> {
-    run(&["gsettings", "set", "org.gnome.desktop.interface", "accent-color", name]).map(|_| ())
+pub fn set_gnome(key: &str, part: &Part, value: &str) -> Result<()> {
+    let now = gnome(key)?;
+    let new = match (part, name_and_size(&now)) {
+        (Part::All, _) => value.to_string(),
+        (Part::Name, (_, size)) => format!("{value} {size}"),
+        (Part::Size, (name, _)) => format!("{name} {value}"),
+    };
+    run(&["gsettings", "set", "org.gnome.desktop.interface", key, new.trim_end()]).map(|_| ())
+}
+
+fn name_and_size(font: &str) -> (&str, &str) {
+    match font.rsplit_once(' ') {
+        Some((name, size)) if size.parse::<f32>().is_ok() => (name, size),
+        _ => (font, ""),
+    }
 }
 
 /// Runs a program and gives back what it printed, without the last line break.
@@ -331,7 +277,8 @@ mod tests {
     use super::*;
 
     fn found(text: &str, steps: &[&'static str], comment: &'static str) -> Option<String> {
-        let spot = Spot { path: "x".into(), steps: steps.to_vec(), pass: 0, comment };
+        let spot =
+            Spot { path: "x".into(), steps: steps.to_vec(), shape: Shape::Color, pass: 0, comment };
         spot.find(text).ok().map(|at| text[at].to_string())
     }
 
@@ -351,8 +298,13 @@ mod tests {
     #[test]
     fn passes_over_the_colors_before_it() {
         let text = "active_colors=#111111, #222222, #f00d2b\ndisabled_colors=#333333\n";
-        let mut spot =
-            Spot { path: "x".into(), steps: vec!["active_colors"], pass: 2, comment: "#" };
+        let mut spot = Spot {
+            path: "x".into(),
+            steps: vec!["active_colors"],
+            shape: Shape::Color,
+            pass: 2,
+            comment: "#",
+        };
         assert_eq!(&text[spot.find(text).unwrap()], "#f00d2b");
         spot.pass = 3;
         assert!(spot.find(text).is_err());
@@ -361,5 +313,26 @@ mod tests {
     #[test]
     fn never_takes_a_color_from_another_line() {
         assert_eq!(found("cursor none\nbackground #111111\n", &["cursor"], "#"), None);
+    }
+
+    #[test]
+    fn finds_texts_with_and_without_quotes_and_stays_in_the_section() {
+        let text = |text: &str, steps: &[&'static str]| {
+            let steps = steps.to_vec();
+            let spot = Spot { path: "x".into(), steps, shape: Shape::Text, pass: 0, comment: "#" };
+            spot.find(text).ok().map(|at| text[at].to_string())
+        };
+        let toml = "[bar]\nfont = \"a b\"\n[shell]\nx = 1\n[more]\nfont = \"c\"\n";
+        assert_eq!(text(toml, &["[bar]", "font"]).unwrap(), "a b");
+        assert_eq!(text(toml, &["[shell]", "font"]), None);
+        assert_eq!(text("a.b.FileChooser=gtk\n", &["a.b.FileChooser"]).unwrap(), "gtk");
+        assert_eq!(text("font =\n", &["font"]), None);
+    }
+
+    #[test]
+    fn takes_a_font_and_its_size_apart() {
+        assert_eq!(name_and_size("Adwaita Sans 11"), ("Adwaita Sans", "11"));
+        assert_eq!(name_and_size("BionicReadingF3 10.5"), ("BionicReadingF3", "10.5"));
+        assert_eq!(name_and_size("Sans"), ("Sans", ""));
     }
 }

@@ -21,6 +21,10 @@ fn qt_colors(accent: &str) -> String {
     format!("[ColorScheme]\nactive_colors={}{accent}\n", "#040d12, ".repeat(21))
 }
 
+const PORTALS: &str = ".config/xdg-desktop-portal/portals.conf";
+const NOCTALIA: &str = ".local/state/noctalia/settings.toml";
+const NOCTALIA_TEXT: &str = "[bar.default]\nfont_family = \"Old Font\"\n[clock]\nfont_family = \"Mine\"\n[shell]\nfont_family = \"Old Font\"\n";
+
 const OBS: &str = ".config/obs-studio/themes/HeliOS.ovt";
 
 struct Home(PathBuf);
@@ -56,8 +60,25 @@ impl Home {
         home.write(".config/gtk-4.0/noctalia.css", "@define-color accent_color #f00d2b;\n");
         home.program(
             "gsettings",
-            "if [ $1 = get ]; then echo \"'$(cat $HOME/gnome)'\"; else printf %s $4 > $HOME/gnome; fi",
+            "f=$HOME/gnome; [ $3 = accent-color ] || f=$f-$3; \
+             if [ $1 = get ]; then v=$(cat \"$f\") && echo \"'$v'\"; else printf %s \"$4\" > \"$f\"; fi",
         );
+        home.write("gnome-cursor-theme", "old-cursor");
+        home.write("gnome-font-name", "Old Font 11");
+        for theme in ["old-cursor", "new-cursor"] {
+            home.write(&format!(".local/share/icons/{theme}/cursors/left_ptr"), "");
+        }
+        for picker in ["gtk", "gnome"] {
+            let path = format!(".local/share/xdg-desktop-portal/portals/{picker}.portal");
+            home.write(&path, "Interfaces=org.freedesktop.impl.portal.FileChooser;\n");
+        }
+        home.write(
+            PORTALS,
+            "[preferred]\ndefault=gnome;\norg.freedesktop.impl.portal.FileChooser=gtk\n",
+        );
+        home.write(NOCTALIA, NOCTALIA_TEXT);
+        home.program("fc-list", "echo 'Old Font'; echo 'New Font,New Font Bold'; echo Pixel");
+        home.program("systemctl", "echo $* >> $HOME/systemctl.log");
         home.program("pkill", "echo $* >> $HOME/pkill.log");
         home.program("notify-send", "echo $2 >> $HOME/notes.log");
         for tool in ["sed", "date", "cat"] {
@@ -108,6 +129,10 @@ impl Home {
             ZEN,
             OBS,
             "gnome",
+            "gnome-cursor-theme",
+            "gnome-font-name",
+            PORTALS,
+            NOCTALIA,
         ]
         .map(|f| self.read(f))
         .to_vec()
@@ -140,7 +165,9 @@ fn set_reaches_every_program_and_undo_restores_every_byte() {
     assert_eq!(home.read("gnome"), "blue");
     assert!(home.read("Settings/system").contains("accent: #3a8be0"));
     assert_eq!(home.read("pkill.log"), "-USR1 -x kitty\n");
-    assert_eq!(home.helios(&["check"]).0, 0);
+    assert_eq!(home.helios(&["why", "accent"]).0, 0);
+    // The cursor isn't set in niri yet, and `check` says so.
+    assert!(home.helios(&["check"]).1.contains("not set yet  niri"));
 
     let (code, text) = home.helios(&["undo"]);
     assert_eq!(code, 0, "{text}");
@@ -287,4 +314,133 @@ fn saving_the_file_applies_it_within_a_second_and_can_be_undone() {
     assert!(after.contains("#3a8be0"));
     assert_eq!(undo.0, 0, "{}", undo.1);
     assert_eq!(home.everything(), before);
+}
+
+#[test]
+fn the_first_file_holds_what_you_have_now() {
+    let home = Home::new("first_file");
+    home.write(".config/niri/config.kdl", &(NIRI.to_string() + STARTUP));
+    home.helios(&["get", "accent"]);
+    let file = home.read("Settings/system");
+    let (_, values) = file.split_once("\n\n").unwrap();
+    assert_eq!(
+        values,
+        "[LOOK]\naccent: #f00d2b\nfont: \"Old Font\"\nfont_size: 11\ncursor: old-cursor\n\n\
+         [DEFAULTS]\nfile_picker: gtk\n\n[STARTUP]\nbar\ngame -silent run://1\n"
+    );
+}
+
+const STARTUP: &str =
+    "// my programs\nspawn-at-startup \"bar\"\nspawn-sh-at-startup \"game -silent run://1\"\n";
+
+#[test]
+fn the_cursor_reaches_gnome_and_niri_and_undo_restores_every_byte() {
+    let home = Home::new("cursor");
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    let (code, text) = home.helios(&["set", "cursor", "new-cursor"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(home.read("gnome-cursor-theme"), "new-cursor");
+    let niri = home.read(".config/niri/config.kdl");
+    assert!(niri.starts_with(NIRI) && niri.contains("xcursor-theme \"new-cursor\""), "{niri}");
+    home.helios(&["set", "cursor", "old-cursor"]);
+    assert_eq!(home.read(".config/niri/config.kdl").matches("xcursor-theme").count(), 1);
+    home.helios(&["undo"]);
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.everything(), before);
+    assert!(home.helios(&["set", "cursor", "new-cursr"]).1.contains("did you mean `new-cursor`?"));
+}
+
+#[test]
+fn a_font_keeps_its_size_and_a_bar_font_you_chose_stays() {
+    let home = Home::new("font");
+    let noctalia = NOCTALIA_TEXT.replacen("Old Font", "Pixel", 1);
+    home.write(NOCTALIA, &noctalia);
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    let (code, text) = home.helios(&["set", "font", "New", "Font"]);
+    assert_eq!(code, 2, "the bar has a font of its own: {text}");
+    assert_eq!(home.read("gnome-font-name"), "New Font 11");
+    assert!(text.contains("left alone   Noctalia's bar: has Pixel"), "{text}");
+    assert_eq!(home.read(NOCTALIA), noctalia.replace("Old Font", "New Font"));
+    assert!(home.read("Settings/system").contains("font: \"New Font\""));
+    assert_eq!(home.helios(&["set", "font_size", "12.5"]).0, 0);
+    assert_eq!(home.read("gnome-font-name"), "New Font 12.5");
+    home.helios(&["undo"]);
+    home.helios(&["undo"]);
+    assert_eq!(home.everything(), before);
+    assert!(home.helios(&["set", "font", "Nope"]).1.contains("isn't installed"));
+}
+
+#[test]
+fn the_file_picker_changes_and_its_service_restarts() {
+    let home = Home::new("picker");
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    assert_eq!(home.helios(&["set", "file_picker", "gnome"]).0, 0);
+    assert!(
+        home.read(PORTALS)
+            .ends_with("default=gnome;\norg.freedesktop.impl.portal.FileChooser=gnome\n")
+    );
+    assert!(home.read("systemctl.log").contains("xdg-desktop-portal.service"));
+    home.helios(&["undo"]);
+    assert_eq!(home.everything(), before);
+}
+
+#[test]
+fn one_save_changes_several_settings_and_one_undo_takes_them_back() {
+    let home = Home::new("several");
+    home.write(".config/niri/config.kdl", &(NIRI.to_string() + STARTUP));
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    // All three change niri's file.
+    home.write(
+        "Settings/system",
+        "[LOOK]\naccent: #3a8be0\ncursor: new-cursor\n[STARTUP]\nkitty\ngame -silent run://1\nhelios watch\n",
+    );
+    let (code, text) = home.helios(&["apply"]);
+    assert_eq!(code, 0, "{text}");
+    let niri = home.read(".config/niri/config.kdl");
+    assert!(niri.contains("active-color \"#3a8be0\"") && niri.contains("new-cursor"), "{niri}");
+    assert!(
+        niri.contains(
+            "// my programs\nspawn-at-startup \"kitty\"\nspawn-sh-at-startup \"game -silent run://1\"\n\
+             spawn-at-startup \"helios\" \"watch\"\n"
+        ),
+        "{niri}"
+    );
+    assert_eq!(home.helios(&["check"]).0, 0);
+    assert_eq!(home.helios(&["get", "startup"]).1, "kitty\ngame -silent run://1\nhelios watch\n");
+    assert!(home.helios(&["why", "cursor"]).1.contains("before it was old-cursor"));
+
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.everything(), before);
+}
+
+#[test]
+fn a_setting_without_a_line_is_left_alone() {
+    let home = Home::new("no_line");
+    home.write("Settings/system", "[LOOK]\naccent: #f00d2b\n[STARTUP]\n");
+    home.write(".config/niri/config.kdl", &(NIRI.to_string() + STARTUP));
+    let niri = home.read(".config/niri/config.kdl");
+    assert_eq!(home.helios(&["apply"]).0, 0);
+    assert_eq!(home.read(".config/niri/config.kdl"), niri);
+    assert_eq!(home.read("gnome-cursor-theme"), "old-cursor");
+    let (code, text) = home.helios(&["get", "cursor"]);
+    assert_eq!(code, 1);
+    assert!(text.contains("helios set cursor 'old-cursor'"), "{text}");
+}
+
+#[test]
+fn a_change_from_before_the_other_settings_can_still_be_undone() {
+    let home = Home::new("old_history");
+    home.helios(&["set", "accent", "#111111"]);
+    let info = ".local/state/helios/history/0001/info";
+    assert_eq!(
+        home.read(info).lines().skip(1).collect::<Vec<_>>().join(" "),
+        "helios set accent #f00d2b #111111"
+    );
+    home.write(info, "2026-12-27 22:00\nhelios set\n#f00d2b\n#111111\n");
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.read(".config/niri/config.kdl"), NIRI);
 }

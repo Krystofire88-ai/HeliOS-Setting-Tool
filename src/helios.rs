@@ -1,11 +1,11 @@
 //! What the commands do: set, apply, undo, why, history, check.
 
-use crate::color::Color;
 use crate::files;
-use crate::history::{self, Change};
+use crate::history::{self, Change, Step};
 use crate::problem::{Result, problem};
 use crate::programs::{self, Kind, Program};
-use crate::settings;
+use crate::settings::{ACCENT, ALL, Setting, not_set_up};
+use crate::system_file::{self, SystemFile};
 use std::fs::{self, File};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ pub struct Helios {
     pub file: PathBuf,
     /// Our own notes: ~/.local/state/helios
     state: PathBuf,
-    /// Change programs that don't have the expected color, without asking.
+    /// Change programs that don't have the expected value, without asking.
     pub yes: bool,
 }
 
@@ -29,7 +29,7 @@ enum Outcome {
 }
 
 impl Helios {
-    /// Opens the settings. On the very first start it writes them from what Noctalia has now.
+    /// Opens the settings. On the very first start it writes them from what the programs have now.
     pub fn open(home: &Path, yes: bool) -> Result<Helios> {
         let h = Helios {
             home: home.into(),
@@ -47,28 +47,31 @@ impl Helios {
         })?;
         if !h.file.exists() {
             let _lock = h.lock()?;
-            let accent = h.accent_now()?;
-            files::write(&h.file, &settings::first_file(accent))?;
-            h.remember(accent)?;
-            println!("Wrote {} with the accent you have now, {accent}.\n", h.file.display());
+            let values: Vec<_> = ALL
+                .iter()
+                .filter_map(|s| Some((*s, s.now(&h.home)?)))
+                .filter(|(_, value)| !value.is_empty())
+                .collect();
+            if !values.iter().any(|(s, _)| s.name == ACCENT.name) {
+                return Err(h.unknown(&ACCENT));
+            }
+            files::write(&h.file, &system_file::first_file(&values))?;
+            h.remember(&values)?;
+            println!("Wrote {} with what you have now.\n", h.file.display());
         }
         Ok(h)
     }
 
-    /// The first program that has a real color. GNOME only has a name.
-    fn accent_now(&self) -> Result<Color> {
-        programs::all(&self.home)
-            .iter()
-            .filter_map(|p| p.current().ok().and_then(|c| Color::parse(&c)))
-            .next()
-            .ok_or_else(|| {
-                problem(
-                    "helios doesn't know your accent yet",
-                    self.file.display().to_string(),
-                    "no program it knows has a color to start from",
-                    "write that file yourself:  [LOOK]  and below it  accent: #F00D2B",
-                )
-            })
+    fn unknown(&self, setting: &Setting) -> crate::problem::Problem {
+        problem(
+            format!("helios doesn't know your {} yet", setting.name),
+            self.file.display().to_string(),
+            "no program it knows has a value to start from",
+            format!(
+                "write it there yourself:  [{}]  and below it  {}: {}",
+                setting.section, setting.name, setting.example
+            ),
+        )
     }
 
     /// Only one helios changes things at a time. Released when the value is dropped.
@@ -84,73 +87,99 @@ impl Helios {
         })
     }
 
-    /// The accent helios set last, and the settings file as it was then.
-    fn remember(&self, accent: Color) -> Result<()> {
+    /// The values helios set last, and the settings file as it was then.
+    fn remember(&self, values: &[(&Setting, String)]) -> Result<()> {
         files::write(&self.state.join("settings.last"), &files::read(&self.file)?)?;
-        files::write(&self.state.join("applied"), &accent.to_string())
+        for (setting, value) in values {
+            files::write(&self.applied_file(setting), value)?;
+        }
+        Ok(())
     }
 
-    fn applied(&self) -> Result<Color> {
-        let path = self.state.join("applied");
+    fn applied_file(&self, setting: &Setting) -> PathBuf {
+        // The accent was the first setting and had this file for itself.
+        let name = match setting.name == ACCENT.name {
+            true => "applied".into(),
+            false => format!("applied-{}", setting.name),
+        };
+        self.state.join(name)
+    }
+
+    /// What helios set last. Before the first time, what the programs have now.
+    fn applied(&self, setting: &Setting) -> Result<String> {
+        let path = self.applied_file(setting);
         match path.exists() {
-            true => Color::parse(files::read(&path)?.trim()).ok_or_else(|| {
-                problem(
-                    "helios forgot which accent it set last",
-                    path.display().to_string(),
-                    "the file holds no color",
-                    "write your current accent into it, such as #f00d2b",
-                )
-            }),
-            // The settings file came from somewhere else, for example another computer.
-            false => self.accent_now(),
+            true => Ok(files::read(&path)?.trim_end_matches('\n').into()),
+            false => setting.now(&self.home).ok_or_else(|| self.unknown(setting)),
         }
     }
 
-    /// The accent in the settings file. Mistakes in other lines are printed and skipped.
-    pub fn accent(&self) -> Result<Color> {
+    /// The settings file. Mistakes in it are printed, and those lines are skipped.
+    fn wanted(&self) -> Result<SystemFile> {
         let place = self.file.display().to_string();
-        let found = settings::parse(&files::read(&self.file)?, &place);
-        for p in &found.problems {
+        let file = system_file::parse(&files::read(&self.file)?, &place, &self.home);
+        for p in &file.problems {
             eprintln!("{p}\n");
         }
-        found.accent.ok_or_else(|| {
+        Ok(file)
+    }
+
+    pub fn get(&self, setting: &Setting) -> Result<String> {
+        self.wanted()?.value(setting).map(str::to_string).ok_or_else(|| {
+            let now = setting.now(&self.home).unwrap_or(setting.example.into());
             problem(
-                "the settings have no usable accent",
-                place,
-                "[LOOK] needs a line with it. The old accent stays",
-                "helios set accent #F00D2B",
+                format!("the settings have no usable {}", setting.name),
+                self.file.display().to_string(),
+                format!(
+                    "[{}] has no line for it, so every program keeps what it has",
+                    setting.section
+                ),
+                match setting.is_list() {
+                    true => format!(
+                        "add [{}] and one line for each: {}",
+                        setting.section,
+                        now.replace('\t', ", ")
+                    ),
+                    false => format!("helios set {} '{now}'", setting.name),
+                },
             )
         })
     }
 
-    pub fn set(&self, new: Color) -> Result<bool> {
+    pub fn set(&self, setting: &'static Setting, value: &str) -> Result<bool> {
         let _lock = self.lock()?;
         let before = files::read(&self.file)?;
-        self.change(new, "helios set", &before, &settings::with_accent(&before, new))
+        let step = Step { setting, old: self.applied(setting)?, new: value.into() };
+        self.change(vec![step], "helios set", &before, &system_file::with(&before, setting, value))
     }
 
-    /// Brings all programs in line with the settings file, after you edited it.
-    pub fn apply(&self) -> Result<bool> {
+    /// Brings the programs in line with the settings file, after you edited it.
+    /// `only_new` leaves out the settings that didn't change since the last time.
+    pub fn apply(&self, only_new: bool) -> Result<bool> {
         let _lock = self.lock()?;
-        let new = self.accent()?;
         let now = files::read(&self.file)?;
+        let mut complete = true;
+        let mut steps = vec![];
+        for found in self.wanted()?.found {
+            match self.applied(found.setting) {
+                Ok(old) if only_new && old == found.value => {}
+                Ok(old) => steps.push(Step { setting: found.setting, old, new: found.value }),
+                Err(e) => {
+                    println!("{e}\n");
+                    complete = false;
+                }
+            }
+        }
+        if steps.is_empty() {
+            return Ok(complete);
+        }
         let last = fs::read_to_string(self.state.join("settings.last"));
-        self.change(new, "the settings file", &last.unwrap_or(now.clone()), &now)
-    }
-
-    /// Whether the settings file asks for something that isn't applied yet.
-    pub fn is_behind(&self) -> Result<bool> {
-        let _lock = self.lock()?;
-        Ok(self.accent()? != self.applied()?)
+        Ok(self.change(steps, "the settings file", &last.unwrap_or(now.clone()), &now)? && complete)
     }
 
     /// Gives back whether every program followed.
-    fn change(&self, new: Color, by: &str, before: &str, after: &str) -> Result<bool> {
-        let old = self.applied()?;
-        let programs = programs::all(&self.home);
-        println!("accent: {old} -> {new}");
-        let change = Change::start(&self.state, by, old, new)?;
-
+    fn change(&self, steps: Vec<Step>, by: &str, before: &str, after: &str) -> Result<bool> {
+        let change = Change::start(&self.state, by, steps)?;
         change.keep("settings", "before", before)?;
         change.keep("settings", "after", after)?;
         if files::read(&self.file)? != after {
@@ -158,48 +187,59 @@ impl Helios {
         }
 
         let mut complete = true;
-        for p in programs.iter().filter(|p| !matches!(p.kind, Kind::Follower { .. })) {
-            complete &= report(p, self.change_one(p, &change));
+        for step in &change.steps {
+            println!("{}", step.describe());
+            let programs = step.setting.programs(&self.home);
+            if programs.is_empty() {
+                println!("  nothing on this computer follows it");
+                complete = false;
+            }
+            for p in programs.iter().filter(|p| !matches!(p.kind, Kind::Follower { .. })) {
+                complete &= report(p, self.change_one(p, step, &change));
+            }
+            for p in programs.iter().filter(|p| matches!(p.kind, Kind::Follower { .. })) {
+                complete &= report(p, wait_for(p, &step.new));
+            }
+            if step.setting.name == ACCENT.name {
+                for name in not_set_up(&self.home) {
+                    println!("  not set up   {name}");
+                }
+            }
         }
-        for p in programs.iter().filter(|p| matches!(p.kind, Kind::Follower { .. })) {
-            complete &= report(p, wait_for(p, &new.to_string()));
-        }
-        for name in programs::not_set_up(&self.home) {
-            println!("  not set up   {name}");
-        }
-        self.remember(new)?;
+        let new: Vec<_> = change.steps.iter().map(|s| (s.setting, s.new.clone())).collect();
+        self.remember(&new)?;
         Ok(complete)
     }
 
-    fn change_one(&self, p: &Program, change: &Change) -> Result<Outcome> {
+    fn change_one(&self, p: &Program, step: &Step, change: &Change) -> Result<Outcome> {
         let current = p.current()?;
-        let wanted = p.wanted(change.new);
+        let wanted = p.wanted(&step.new);
         if current == wanted {
             return Ok(Outcome::Already);
         }
-        let expected = p.wanted(change.old);
+        let expected = p.wanted(&step.old);
         let chosen = current != expected && current != programs::NONE_YET;
         if chosen && !self.yes && !ask(p.name, &current, &expected, &wanted) {
             return Ok(Outcome::Skipped(format!("has {current}, helios expected {expected}")));
         }
+        let name = kept_name(step.setting, p);
         match &p.kind {
-            Kind::File { spot, reload, add } => {
-                let before = files::read(&spot.path)?;
+            Kind::File { place, reload, add } => {
+                let before = files::read(place.path())?;
                 let after = if current == programs::NONE_YET {
-                    before.clone() + &add.replace("{accent}", &wanted)
+                    before.clone() + &add.replace("{value}", &wanted)
                 } else {
-                    let at = spot.find(&before)?;
-                    format!("{}{wanted}{}", &before[..at.start], &before[at.end..])
+                    place.put(&before, &wanted)?
                 };
-                change.keep(p.name, "before", &before)?;
-                change.keep(p.name, "after", &after)?;
-                files::write(&spot.path, &after)?;
+                change.keep(&name, "before", &before)?;
+                change.keep(&name, "after", &after)?;
+                files::write(place.path(), &after)?;
                 tell(reload)?;
             }
-            Kind::Gnome => {
-                change.keep(p.name, "before", &current)?;
-                change.keep(p.name, "after", &wanted)?;
-                programs::set_gnome_accent(&wanted)?;
+            Kind::Gnome { key, part, .. } => {
+                change.keep(&name, "before", &current)?;
+                change.keep(&name, "after", &wanted)?;
+                programs::set_gnome(key, part, &wanted)?;
             }
             Kind::Follower { .. } | Kind::Blocked(_) => {}
         }
@@ -213,53 +253,91 @@ impl Helios {
             println!("There is nothing to undo.");
             return Ok(true);
         };
-        println!("undo: {} -> {}   (from {})", change.new, change.old, change.time);
+        println!("taking back what {} changed, {}", change.by, change.time);
 
         // The settings file is put back the same way as the programs' files.
         if let (Some(before), Some(after)) =
             (change.kept("settings", "before"), change.kept("settings", "after"))
         {
             let now = files::read(&self.file)?;
-            let back = if now == after { before } else { settings::with_accent(&now, change.old) };
+            let back = match now == after {
+                true => before,
+                false => change
+                    .steps
+                    .iter()
+                    .fold(now, |text, s| system_file::with(&text, s.setting, &s.old)),
+            };
             files::write(&self.file, &back)?;
         }
 
         let mut complete = true;
-        let programs = programs::all(&self.home);
-        for p in &programs {
-            let kept = change.kept(p.name, "before").zip(change.kept(p.name, "after"));
-            if let Some((before, after)) = kept {
-                complete &= report(p, undo_one(p, &before, &after));
+        // Backwards, because two settings can have changed the same file.
+        for step in change.steps.iter().rev() {
+            println!(
+                "{}",
+                Step { old: step.new.clone(), new: step.old.clone(), ..*step }.describe()
+            );
+            let programs = step.setting.programs(&self.home);
+            for p in programs.iter().rev() {
+                let name = kept_name(step.setting, p);
+                let kept = change.kept(&name, "before").zip(change.kept(&name, "after"));
+                if let Some((before, after)) = kept {
+                    complete &= report(p, undo_one(p, &before, &after));
+                }
+            }
+            for p in programs.iter().filter(|p| matches!(p.kind, Kind::Follower { .. })) {
+                complete &= report(p, wait_for(p, &step.old));
             }
         }
-        for p in programs.iter().filter(|p| matches!(p.kind, Kind::Follower { .. })) {
-            complete &= report(p, wait_for(p, &change.old.to_string()));
-        }
         change.mark_undone()?;
-        self.remember(change.old)?;
+        let old: Vec<_> = change.steps.iter().map(|s| (s.setting, s.old.clone())).collect();
+        self.remember(&old)?;
         Ok(complete)
     }
 
-    pub fn why(&self) -> Result<bool> {
-        let accent = self.accent()?;
-        println!("accent: {accent}");
+    pub fn why(&self, setting: &'static Setting) -> Result<bool> {
+        let value = self.get(setting)?;
+        println!("{}: {}", setting.name, value.replace('\t', ", "));
         println!("  written in  {}", self.file.display());
-        match history::all(&self.state)?.iter().rev().find(|c| !c.is_undone()) {
-            Some(c) => println!("  set by      {}, {}, before it was {}", c.by, c.time, c.old),
+        let changes = history::all(&self.state)?;
+        let last = changes.iter().rev().filter(|c| !c.is_undone()).find_map(|c| {
+            c.steps.iter().find(|s| s.setting.name == setting.name).map(|step| (c, step))
+        });
+        match last {
+            Some((c, step)) => {
+                let old = step.old.replace('\t', ", ");
+                println!("  set by      {}, {}, before it was {old}", c.by, c.time)
+            }
             None => println!("  set by      nobody yet, helios found it when it first started"),
         }
-        self.check()
+        Ok(self.follows(setting, &value))
     }
 
     /// Reads every program's own files and says who follows.
     pub fn check(&self) -> Result<bool> {
-        let accent = self.accent()?;
         let mut complete = true;
-        for p in programs::all(&self.home) {
-            let wanted = p.wanted(accent);
+        for found in self.wanted()?.found {
+            println!("{}: {}", found.setting.name, found.value.replace('\t', ", "));
+            complete &= self.follows(found.setting, &found.value);
+        }
+        if !complete {
+            println!("\nBring them in line with:  helios apply");
+        }
+        Ok(complete)
+    }
+
+    fn follows(&self, setting: &Setting, value: &str) -> bool {
+        let mut complete = true;
+        for p in setting.programs(&self.home) {
+            let wanted = p.wanted(value);
             match p.current() {
                 Ok(now) if now == wanted => println!("  follows      {}", with_note(&p)),
+                Ok(now) if now == programs::NONE_YET => {
+                    println!("  not set yet  {}", p.name);
+                    complete = false;
+                }
                 Ok(now) => {
+                    let (now, wanted) = (now.replace('\t', ", "), wanted.replace('\t', ", "));
                     println!("  has its own  {}: {now} instead of {wanted}", p.name);
                     complete = false;
                 }
@@ -269,13 +347,12 @@ impl Helios {
                 }
             }
         }
-        for name in programs::not_set_up(&self.home) {
-            println!("  not set up   {name}");
+        if setting.name == ACCENT.name {
+            for name in not_set_up(&self.home) {
+                println!("  not set up   {name}");
+            }
         }
-        if !complete {
-            println!("\nBring them in line with:  helios apply");
-        }
-        Ok(complete)
+        complete
     }
 
     pub fn history(&self) -> Result<bool> {
@@ -285,44 +362,50 @@ impl Helios {
         }
         for c in changes {
             let undone = if c.is_undone() { "   (undone)" } else { "" };
-            println!("{}   accent  {} -> {}   by {}{undone}", c.time, c.old, c.new, c.by);
+            for step in &c.steps {
+                println!("{}   {}   by {}{undone}", c.time, step.describe(), c.by);
+            }
         }
         Ok(true)
     }
 }
 
-/// Puts back the exact old file. If it was edited since, only our color goes back,
+/// What the copies of a program's file are called in the history.
+fn kept_name(setting: &Setting, p: &Program) -> String {
+    match setting.name == ACCENT.name {
+        true => p.name.into(),
+        false => format!("{} {}", setting.name, p.name),
+    }
+}
+
+/// Puts back the exact old file. If it was edited since, only our value goes back,
 /// so the newer edits aren't lost.
 fn undo_one(p: &Program, before: &str, after: &str) -> Result<Outcome> {
     match &p.kind {
-        Kind::File { spot, reload, .. } => {
-            let now = files::read(&spot.path)?;
+        Kind::File { place, reload, .. } => {
+            let now = files::read(place.path())?;
             let back = if now == after {
                 before.to_string()
             } else {
-                let at = spot.find(&now)?;
-                if now[at.clone()] != after[spot.find(after)?] {
-                    let has = &now[at];
+                let has = place.get(&now)?;
+                if has != place.get(after)? {
                     return Ok(Outcome::Skipped(format!("was changed to {has} since, that stays")));
                 }
                 match after.strip_prefix(before) {
                     // We only added lines at the end, so only those go.
                     Some(added) => now.replacen(added, "", 1),
-                    None => {
-                        let old = &before[spot.find(before)?];
-                        format!("{}{old}{}", &now[..at.start], &now[at.end..])
-                    }
+                    None => place.put(&now, &place.get(before)?)?,
                 }
             };
-            files::write(&spot.path, &back)?;
+            files::write(place.path(), &back)?;
             tell(reload)?;
         }
-        Kind::Gnome => {
+        Kind::Gnome { key, part, .. } => {
             let now = p.current()?;
             if now != after {
                 return Ok(Outcome::Skipped(format!("was changed to {now} since, that stays")));
             }
-            programs::set_gnome_accent(before)?;
+            programs::set_gnome(key, part, before)?;
         }
         Kind::Follower { .. } | Kind::Blocked(_) => {}
     }
@@ -360,7 +443,7 @@ fn wait_for(p: &Program, wanted: &str) -> Result<Outcome> {
     }
 }
 
-/// Without a person at the keyboard the answer is no: somebody chose that color on purpose.
+/// Without a person at the keyboard the answer is no: somebody chose that value on purpose.
 fn ask(name: &str, current: &str, expected: &str, wanted: &str) -> bool {
     if !std::io::stdin().is_terminal() {
         return false;

@@ -1,7 +1,14 @@
 # HeliOS settings tool
 
-Change a setting once, and every program follows. For now it knows one setting, the accent color. It runs on
-CachyOS with niri and Noctalia.
+Change a setting once, and every program follows. It runs on CachyOS with niri and Noctalia.
+
+| Setting | Who follows |
+|---|---|
+| `accent` | Noctalia, GTK, Qt, niri, kitty's cursor, anyrun, GNOME, OBS, Zen |
+| `font`, `font_size` | GTK apps. The font also in Noctalia, if it isn't one you chose there yourself |
+| `cursor` | GTK apps, niri, and apps started from then on |
+| `file_picker` | apps that ask the system for a file |
+| `startup` | niri, from the next login |
 
     $ helios set accent '#3A8BE0'
     accent: #f00d2b -> #3a8be0
@@ -25,8 +32,14 @@ CachyOS with niri and Noctalia.
 
     [LOOK]
     accent: $red        // a comment
+    cursor: capitaine-cursors
 
-A line with a mistake is explained and skipped. The others still count.
+    [STARTUP]
+    noctalia
+    kitty
+
+A setting without a line isn't touched. `[STARTUP]` replaces all startup lines in niri's file, so list every program.
+One save is one change, and one `helios undo` takes it back. A line with a mistake is explained and skipped. The others still count.
 
 ## Install
 
@@ -73,13 +86,14 @@ Then choose it in OBS: Settings, Appearance, theme "Yami", style "HeliOS".
 ## How it works
 
 1. `src/main.rs` reads the command and calls `src/helios.rs`, which does the work.
-2. `src/settings.rs` reads the settings file.
-3. `src/programs.rs` lists the programs and where each keeps its accent.
-4. For each program, helios reads the color it has now. If that isn't the old accent, somebody chose it on purpose,
+2. `src/system_file.rs` reads the settings file.
+3. `src/settings/` has one file for each setting: its name, a check of the value, and the programs that follow.
+   `src/programs.rs` knows how a program's value is read and written.
+4. For each program, helios reads the value it has now. If that isn't the old one, somebody chose it on purpose,
    so helios asks first.
-5. It keeps a copy of the file, replaces only the color, and tells the program to read its settings again.
+5. It keeps a copy of the file, replaces only the value, and tells the program to read its settings again.
 6. The copies are in `~/.local/state/helios/history`, one numbered folder per change. `undo` puts them back. If you
-   edited a file since, only the color goes back.
+   edited a file since, only the value goes back.
 
 The other files are small: `color.rs` reads colors, `files.rs` writes safely, `history.rs` keeps the copies, and
 `problem.rs` is the shape of every error.
@@ -87,12 +101,12 @@ The other files are small: `color.rs` reads colors, `files.rs` writes safely, `h
 ## Add a program yourself
 
 It has to keep its accent in a text file. Say `~/.config/bar/style.conf` contains the line `accent = #f00d2b`.
-In `src/programs.rs`, add this to the list in `all`:
+In `src/settings/accent.rs`, add this to the list in `programs`:
 
     Program {
         name: "Bar",
         kind: Kind::File {
-            spot: spot("bar/style.conf", &["accent"], "#"),
+            place: Place::Spot(spot("bar/style.conf", &["accent"], "#")),
             reload: &["pkill", "-USR1", "-x", "bar"],   // or &[] if it notices by itself
             add: "",                                    // or the line to add if there is none yet
         },
@@ -103,6 +117,11 @@ In `src/programs.rs`, add this to the list in `all`:
 - `"#"` is how comments start in that file.
 
 Then run `cargo test` and `helios check`.
+
+## Add a setting yourself
+
+Copy `src/settings/cursor.rs`, change its three parts, and add it to `ALL` in `src/settings/mod.rs`. Commands, undo and
+history work without another line.
 
 ## Test
 
