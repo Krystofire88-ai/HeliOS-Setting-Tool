@@ -60,6 +60,9 @@ To have the file applied whenever you save it, add this to `~/.config/niri/confi
 
     spawn-at-startup "helios" "watch"
 
+The first start writes the settings file from what your programs have now, and changes nothing else. If they disagree, it
+asks which value is right.
+
 Put the color in quotes in the terminal: many shells take `#` for the start of a comment.
 
 ### Zen

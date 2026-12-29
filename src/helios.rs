@@ -47,11 +47,8 @@ impl Helios {
         })?;
         if !h.file.exists() {
             let _lock = h.lock()?;
-            let values: Vec<_> = ALL
-                .iter()
-                .filter_map(|s| Some((*s, s.now(&h.home)?)))
-                .filter(|(_, value)| !value.is_empty())
-                .collect();
+            let values: Vec<_> =
+                ALL.iter().filter_map(|s| Some((*s, which(s, s.all_now(&h.home), yes)?))).collect();
             if !values.iter().any(|(s, _)| s.name == ACCENT.name) {
                 return Err(h.unknown(&ACCENT));
             }
@@ -315,15 +312,17 @@ impl Helios {
 
     /// Reads every program's own files and says who follows.
     pub fn check(&self) -> Result<bool> {
+        let file = self.wanted()?;
         let mut complete = true;
-        for found in self.wanted()?.found {
+        for found in file.found {
             println!("{}: {}", found.setting.name, found.value.replace('\t', ", "));
             complete &= self.follows(found.setting, &found.value);
         }
         if !complete {
             println!("\nBring them in line with:  helios apply");
         }
-        Ok(complete)
+        // A skipped line means its setting wasn't checked at all.
+        Ok(complete && file.problems.is_empty())
     }
 
     fn follows(&self, setting: &Setting, value: &str) -> bool {
@@ -441,6 +440,38 @@ fn wait_for(p: &Program, wanted: &str) -> Result<Outcome> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// On the first start: which value goes into the settings file. If the programs disagree, you say
+/// which one is right. Without a person at the keyboard it is the most important program's.
+fn which(setting: &Setting, values: Vec<(String, Vec<&str>)>, yes: bool) -> Option<String> {
+    let first = values.first()?.0.clone();
+    if values.len() == 1 {
+        return Some(first);
+    }
+    println!("Your programs disagree about {}:", setting.name);
+    for (i, (value, names)) in values.iter().enumerate() {
+        println!("  {}  {}  {}", i + 1, value.replace('\t', ", "), names.join(", "));
+    }
+    if !yes && std::io::stdin().is_terminal() {
+        loop {
+            print!("Which one is right? Enter means 1: ");
+            let _ = std::io::stdout().flush();
+            let mut answer = String::new();
+            let read = std::io::stdin().read_line(&mut answer).unwrap_or(0);
+            if read == 0 {
+                println!();
+                break; // Ctrl+D instead of an answer
+            }
+            let number = if answer.trim().is_empty() { Ok(1) } else { answer.trim().parse() };
+            match number.ok().and_then(|n: usize| values.get(n.checked_sub(1)?)) {
+                Some((value, _)) => return Some(value.clone()),
+                None => println!("Type a number from 1 to {}.", values.len()),
+            }
+        }
+    }
+    println!("helios took {first}. If that is wrong: helios set {} '...'", setting.name);
+    Some(first)
 }
 
 /// Without a person at the keyboard the answer is no: somebody chose that value on purpose.

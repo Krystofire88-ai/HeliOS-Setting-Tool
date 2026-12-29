@@ -62,6 +62,20 @@ impl Setting {
             .filter_map(|p| p.current().ok())
             .find_map(|value| (self.check)(&value, home).ok())
     }
+
+    /// Every value the programs have now, each with the names of the programs that have it.
+    pub fn all_now(&self, home: &Path) -> Vec<(String, Vec<&'static str>)> {
+        let mut values: Vec<(String, Vec<_>)> = vec![];
+        for p in self.programs(home) {
+            let checked = p.current().and_then(|value| (self.check)(&value, home));
+            let Some(value) = checked.ok().filter(|v| !v.is_empty()) else { continue };
+            match values.iter_mut().find(|(v, _)| *v == value) {
+                Some((_, names)) => names.push(p.name),
+                None => values.push((value, vec![p.name])),
+            }
+        }
+        values
+    }
 }
 
 /// The names of all folders in these places that contain `inside`.

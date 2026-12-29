@@ -2,6 +2,7 @@
 //! noctalia, gsettings and pkill. It never touches your own files or programs.
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -565,4 +566,56 @@ fn find_changes_nothing() {
         }
         assert!(all_files(&home.0) == before, "{file:?}");
     }
+}
+
+#[test]
+fn check_does_not_report_success_when_a_line_was_skipped() {
+    let home = Home::new("check_bad_line");
+    home.write("Settings/system", "[LOOK]\naccent: #f00d2b\n");
+    home.helios(&["apply"]);
+    assert_eq!(home.helios(&["check"]).0, 0);
+
+    home.write("Settings/system", "[LOOK]\naccent: #f00d2b\nfont_size: huge\n");
+    let (code, text) = home.helios(&["check"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("line 3") && text.contains("follows      niri"), "{text}");
+    // Every program is in line, so `helios apply` wouldn't help.
+    assert!(!text.contains("helios apply"), "{text}");
+}
+
+/// Like `helios`, but with a person who types `answers` into a terminal.
+fn typed(home: &Home, words: &str, answers: &str) -> String {
+    let mut c = Command::new("/usr/bin/script");
+    c.args(["-qec", &format!("'{}' {words}", env!("CARGO_BIN_EXE_helios")), "/dev/null"]);
+    c.env_clear().env("HOME", &home.0).env("PATH", home.0.join("bin")).env("SHELL", "/bin/sh");
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(answers.as_bytes()).unwrap();
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn the_first_start_asks_which_value_is_right() {
+    // The answer, and the accent that must then stand in the file.
+    for (answer, accent) in [("2\n", "#00ff00"), ("\n", "#f00d2b"), ("7\nx\n2\n", "#00ff00")] {
+        let home = Home::new("first_disagree");
+        home.write(".config/niri/config.kdl", &NIRI.replace("#f00d2b", "#00ff00"));
+        let before = all_files(&home.0.join(".config"));
+        let text = typed(&home, "get accent", answer);
+        assert!(text.contains("Your programs disagree about accent"), "{text}");
+        assert!(text.contains("2  #00ff00  niri"), "{text}");
+        assert!(home.read("Settings/system").contains(&format!("accent: {accent}\n")), "{text}");
+        assert!(all_files(&home.0.join(".config")) == before, "it changed a program");
+        // Only the first start asks.
+        assert!(!typed(&home, "get accent", "").contains("disagree"));
+    }
+}
+
+#[test]
+fn the_first_start_without_a_person_says_what_it_took() {
+    let home = Home::new("first_nobody");
+    home.write(".config/niri/config.kdl", &NIRI.replace("#f00d2b", "#00ff00"));
+    let (code, text) = home.helios(&["get", "accent"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("2  #00ff00  niri") && text.contains("took #f00d2b"), "{text}");
+    assert!(home.read("Settings/system").contains("accent: #f00d2b\n"));
 }
