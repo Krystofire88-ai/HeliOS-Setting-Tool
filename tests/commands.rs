@@ -312,6 +312,7 @@ fn saving_the_file_applies_it_within_a_second_and_can_be_undone() {
     watcher.wait().unwrap();
 
     assert!(took < Duration::from_secs(1), "took {took:?}");
+    assert_eq!(home.read("notes.log"), "Not everything was applied. See: helios check\n");
     assert!(after.contains("#3a8be0"));
     assert_eq!(undo.0, 0, "{}", undo.1);
     assert_eq!(home.everything(), before);
@@ -581,6 +582,20 @@ fn check_does_not_report_success_when_a_line_was_skipped() {
     assert!(text.contains("line 3") && text.contains("follows      niri"), "{text}");
     // Every program is in line, so `helios apply` wouldn't help.
     assert!(!text.contains("helios apply"), "{text}");
+}
+
+#[test]
+fn apply_does_not_report_success_when_a_line_was_skipped() {
+    let home = Home::new("apply_bad_line");
+    home.write("Settings/system", "[LOOK]\naccent: #3a8be0\nfont_size: huge\n");
+    let (code, text) = home.helios(&["apply"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("line 3"), "{text}");
+    assert_eq!(home.read("gnome"), "blue", "the good line still counts");
+
+    // Also when no good line is left.
+    home.write("Settings/system", "[LOOK]\nfont_size: huge\n");
+    assert_eq!(home.helios(&["apply"]).0, 2);
 }
 
 /// Like `helios`, but with a person who types `answers` into a terminal.

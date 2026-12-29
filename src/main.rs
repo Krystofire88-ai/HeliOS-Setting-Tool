@@ -46,7 +46,7 @@ fn main() -> ExitCode {
     words.retain(|w| w != "--yes");
     match run(&words.iter().map(String::as_str).collect::<Vec<_>>(), yes) {
         Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::from(2), // it worked, but not every program followed
+        Ok(false) => ExitCode::from(2), // it worked, but a program didn't follow or a line was skipped
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE
@@ -142,7 +142,7 @@ fn watch(helios: &Helios) -> Result<bool> {
             // Nobody sees this program's output, so problems become a notification.
             let message = match helios.apply(true) {
                 Ok(true) => None,
-                Ok(false) => Some("Not every program followed. See: helios check".to_string()),
+                Ok(false) => Some("Not everything was applied. See: helios check".to_string()),
                 Err(e) => Some(e.to_string()),
             };
             if let Some(text) = message {

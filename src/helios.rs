@@ -155,9 +155,11 @@ impl Helios {
     pub fn apply(&self, only_new: bool) -> Result<bool> {
         let _lock = self.lock()?;
         let now = files::read(&self.file)?;
-        let mut complete = true;
+        let file = self.wanted()?;
+        // A skipped line means its setting wasn't applied.
+        let mut complete = file.problems.is_empty();
         let mut steps = vec![];
-        for found in self.wanted()?.found {
+        for found in file.found {
             match self.applied(found.setting) {
                 Ok(old) if only_new && old == found.value => {}
                 Ok(old) => steps.push(Step { setting: found.setting, old, new: found.value }),
