@@ -1,7 +1,8 @@
 # Settings tool
 
 `helios`: change a setting once, and every program follows, with undo. Runs on CachyOS and niri.
-Spec: `../specs/10-settings-tool.md`. All five settings of section 5 are built. Next: `helios find`, then what section 8 calls "Later".
+Spec: `../specs/10-settings-tool.md`. All five settings of section 5 are built. So are all commands of section 4.
+Next: the workspace of a startup app, which the settings file has no way to write yet. Then what section 8 calls "Later".
 
 ## Commands
 - Build: `.claude/bin/q cargo build --release`
@@ -12,6 +13,7 @@ Spec: `../specs/10-settings-tool.md`. All five settings of section 5 are built. 
 
 ## Layout
 - `src/helios.rs`: what the commands do. `src/main.rs`: reads the command, and `watch`
+- `src/find.rs`: `helios find`
 - `src/settings/`: one file for each setting, with the programs that follow. New settings and programs go here
 - `src/programs.rs`: how a program's value is read and written
 - `src/system_file.rs`: the settings file. `src/history.rs`: copies for undo
@@ -22,6 +24,7 @@ Spec: `../specs/10-settings-tool.md`. All five settings of section 5 are built. 
 - It changes only its own lines and leaves everything else in a file alone.
 - One bad line is skipped, the rest still applies.
 - If one program fails, the others still change, and the message names the one that didn't.
+- `find` writes nothing, not even the first settings file.
 - It never needs `sudo`.
 - Tests never touch the real home folder or the real programs. `cargo run -- set` does, so undo it afterwards.
 

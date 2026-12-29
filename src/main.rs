@@ -2,6 +2,7 @@
 
 mod color;
 mod files;
+mod find;
 mod helios;
 mod history;
 mod problem;
@@ -25,6 +26,7 @@ helios: change a setting once, and every program follows
   helios undo                  take back the last change
   helios history               all changes
   helios check                 which programs don't have it
+  helios find red              settings that have to do with a word
   helios apply                 use the settings file now
   helios watch                 keep running, and apply the file whenever you save it
 
@@ -99,6 +101,7 @@ fn run(words: &[&str], yes: bool) -> Result<bool> {
             open()?.why(setting)
         }
         ["set" | "get" | "why", ..] => setting(words, "").map(|_| true),
+        ["find", words @ ..] => find::find(&home, words),
         ["undo"] => open()?.undo(),
         ["history"] => open()?.history(),
         ["check"] => open()?.check(),
@@ -110,7 +113,7 @@ fn run(words: &[&str], yes: bool) -> Result<bool> {
             "it isn't one of the commands in `helios help`",
             system_file::suggest(
                 words[0],
-                &["set", "get", "why", "undo", "history", "check", "apply", "watch"],
+                &["set", "get", "why", "undo", "history", "check", "find", "apply", "watch"],
             ),
         )),
     }

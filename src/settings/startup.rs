@@ -7,8 +7,14 @@ use crate::problem::{Result, problem};
 use crate::programs::{Kind, Place, Program};
 use std::path::Path;
 
-pub const STARTUP: Setting =
-    Setting { name: "startup", section: "STARTUP", example: "kitty", check, programs };
+pub const STARTUP: Setting = Setting {
+    name: "startup",
+    section: "STARTUP",
+    example: "kitty",
+    words: &["autostart", "automatically", "boot", "login", "launch", "app", "program"],
+    check,
+    programs,
+};
 
 fn check(value: &str, _: &Path) -> Result<String> {
     Ok(value.into())

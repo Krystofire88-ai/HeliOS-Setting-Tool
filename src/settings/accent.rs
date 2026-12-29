@@ -9,8 +9,14 @@ use crate::problem::{Result, problem};
 use crate::programs::{Kind, Part, Place, Program, Shape, Spot, run};
 use std::path::Path;
 
-pub const ACCENT: Setting =
-    Setting { name: "accent", section: "LOOK", example: "#F00D2B", check, programs };
+pub const ACCENT: Setting = Setting {
+    name: "accent",
+    section: "LOOK",
+    example: "#F00D2B",
+    words: &["color", "colour", "theme", "highlight", "border", "ring", "focus", "button"],
+    check,
+    programs,
+};
 
 fn check(value: &str, _: &Path) -> Result<String> {
     Color::parse(value).map(|c| c.to_string()).ok_or_else(|| {

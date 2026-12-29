@@ -8,8 +8,17 @@ use crate::programs::{Kind, Place, Program, Shape, Spot};
 use crate::system_file::suggest;
 use std::path::{Path, PathBuf};
 
-pub const FILE_PICKER: Setting =
-    Setting { name: "file_picker", section: "DEFAULTS", example: "gtk", check, programs };
+pub const FILE_PICKER: Setting = Setting {
+    name: "file_picker",
+    section: "DEFAULTS",
+    example: "gtk",
+    words: &[
+        "dialog", "open", "save", "upload", "download", "attach", "choose", "browse", "folder",
+        "portal",
+    ],
+    check,
+    programs,
+};
 
 fn check(value: &str, home: &Path) -> Result<String> {
     let folder = "share/xdg-desktop-portal/portals";

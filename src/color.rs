@@ -43,6 +43,29 @@ impl Color {
         HUES.iter().min_by_key(|(_, h)| apart(*h)).unwrap().0
     }
 
+    /// What people call this color, for `helios find`.
+    pub fn names(self) -> &'static [&'static str] {
+        let most = self.0.max(self.1).max(self.2);
+        // Below this it looks black, whatever its hue.
+        if most < 0x20 {
+            return &["black"];
+        }
+        match self.nearest_gnome_name() {
+            "slate" if most < 0x40 => &["black"],
+            "slate" if most > 0xd0 => &["white"],
+            "slate" => &["gray", "grey", "slate"],
+            "red" => &["red"],
+            "orange" => &["orange"],
+            "yellow" => &["yellow"],
+            "green" => &["green"],
+            "teal" => &["teal", "cyan", "turquoise"],
+            "blue" => &["blue"],
+            "purple" => &["purple", "violet", "magenta"],
+            "pink" => &["pink"],
+            _ => &[],
+        }
+    }
+
     /// 0 is red, 120 green, 240 blue. `None` for colors that look gray.
     fn hue(self) -> Option<i32> {
         let (r, g, b) = (self.0 as i32, self.1 as i32, self.2 as i32);
@@ -97,6 +120,26 @@ mod tests {
             ("#6f8396", "slate"),
         ] {
             assert_eq!(Color::parse(color).unwrap().nearest_gnome_name(), name, "{color}");
+        }
+    }
+
+    #[test]
+    fn knows_what_people_call_a_color() {
+        for (color, name) in [
+            ("#F00D2B", "red"),
+            ("#3a8be0", "blue"),
+            ("#00ffff", "cyan"),
+            ("#ff00ff", "magenta"),
+            ("#808080", "grey"),
+            ("#ffffff", "white"),
+            ("#040d12", "black"),
+            ("#000000", "black"),
+        ] {
+            assert!(Color::parse(color).unwrap().names().contains(&name), "{color}");
+        }
+        // A new name in `nearest_gnome_name` needs one here too.
+        for hue in ["#f00", "#f80", "#fc0", "#0f0", "#0cf", "#00f", "#a0f", "#f08"] {
+            assert!(!Color::parse(hue).unwrap().names().is_empty(), "{hue}");
         }
     }
 }

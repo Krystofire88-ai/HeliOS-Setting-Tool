@@ -13,6 +13,8 @@ pub struct Found {
     pub value: String,
     /// Where the value stands in the text, so only that is replaced.
     at: Range<usize>,
+    /// `red` if the line says `$red`.
+    variable: Option<String>,
     /// The file and line, for errors.
     place: String,
 }
@@ -26,6 +28,11 @@ pub struct SystemFile {
 impl SystemFile {
     pub fn value(&self, setting: &Setting) -> Option<&str> {
         self.found.iter().find(|f| f.setting.name == setting.name).map(|f| f.value.as_str())
+    }
+
+    /// The name of the variable this setting gets its value from.
+    pub fn variable(&self, setting: &Setting) -> Option<&str> {
+        self.found.iter().find(|f| f.setting.name == setting.name)?.variable.as_deref()
     }
 }
 
@@ -104,6 +111,7 @@ fn scan(text: &str, place: &str) -> SystemFile {
                     setting: list,
                     value: code.into(),
                     at: from..from + code.len(),
+                    variable: None,
                     place: here,
                 }),
             }
@@ -164,6 +172,7 @@ fn scan(text: &str, place: &str) -> SystemFile {
             setting,
             value: value.into(),
             at: from..from + written.len(),
+            variable: written.strip_prefix('$').map(str::to_string),
             place: here,
         });
     }
@@ -275,6 +284,9 @@ mod tests {
         assert_eq!(accent("[LOOK]\n  accent:#f80 // orange\n").unwrap(), "#ff8800");
         assert_eq!(accent("[VARIABLES]\nred: #F00D2B\n[LOOK]\naccent: $red\n").unwrap(), "#f00d2b");
         assert_eq!(accent("// accent: #111111\n[LOOK]\n"), None);
+        let file = parsed("[VARIABLES]\nred: #F00D2B\n[LOOK]\naccent: $red\nfont_size: 10\n");
+        assert_eq!(file.variable(&ACCENT), Some("red"));
+        assert_eq!(file.variable(setting("font_size")), None);
         let size = parsed("[LOOK]\nfont_size: \"10\"\n");
         assert_eq!(size.value(setting("font_size")).unwrap(), "10");
     }

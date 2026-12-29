@@ -444,3 +444,125 @@ fn a_change_from_before_the_other_settings_can_still_be_undone() {
     assert_eq!(home.helios(&["undo"]).0, 0);
     assert_eq!(home.read(".config/niri/config.kdl"), NIRI);
 }
+
+/// Every file in the home folder with its bytes, and every folder.
+fn all_files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut all = vec![];
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all.extend(all_files(&path));
+            all.push((path, vec![]));
+        } else {
+            all.push((path.clone(), fs::read(&path).unwrap()));
+        }
+    }
+    all.sort();
+    all
+}
+
+/// The names of the settings in what `helios find` printed.
+fn found(home: &Home, words: &[&str]) -> Vec<String> {
+    let (code, text) = home.helios(&[&["find"], words].concat());
+    assert_eq!(code, 0, "{words:?}: {text}");
+    let headers = text.lines().filter(|l| !l.starts_with(' '));
+    headers.filter_map(|l| Some(l.split_once(": ")?.0.to_string())).collect()
+}
+
+const FIND: &str = "[VARIABLES]\nmine: #F00D2B\n[LOOK]\naccent: $mine\nfont: \"Old Font\"\n\
+                    font_size: 11\ncursor: old-cursor\n[DEFAULTS]\nfile_picker: gtk\n\
+                    [STARTUP]\nzen-browser\ngame -silent run://1\n";
+
+#[test]
+fn find_knows_names_values_variables_colors_programs_and_everyday_words() {
+    let home = Home::new("find");
+    home.write("Settings/system", FIND);
+    for (words, settings) in [
+        (&["accent"][..], &["accent"][..]),
+        (&["file", "picker"], &["file_picker"]),
+        (&["file_picker"], &["file_picker"]),
+        (&["font"], &["font", "font_size"]),
+        (&["font size"], &["font_size"]),
+        (&["old"], &["font", "cursor"]),
+        (&["#f00d2b"], &["accent"]),
+        (&["mine"], &["accent"]),
+        (&["$mine"], &["accent"]),
+        (&["Red"], &["accent"]),
+        (&["obs"], &["accent"]),
+        (&["zen"], &["accent", "startup"]),
+        (&["mouse"], &["cursor"]),
+        (&["the", "text", "is", "too", "small"], &["font_size"]),
+    ] {
+        assert_eq!(found(&home, words), settings, "{words:?}");
+    }
+    assert_eq!(
+        home.helios(&["find", "red"]),
+        (0, "accent: #f00d2b\n  looks        red\n".to_string())
+    );
+    assert_eq!(
+        home.helios(&["find", "zen"]).1,
+        "accent: #f00d2b\n  followed by  Zen (after you restart it)\n\
+         startup: zen-browser, game -silent run://1\n  is set to    zen-browser\n"
+    );
+    home.write("Settings/system", &FIND.replace("mine", "red"));
+    assert!(home.helios(&["find", "red"]).1.contains("  uses         $red\n"));
+}
+
+#[test]
+fn find_says_so_when_nothing_fits() {
+    let home = Home::new("find_nothing");
+    home.write("Settings/system", &FIND.replace("#F00D2B", "#3a8be0"));
+    assert_eq!(found(&home, &["blue"]), ["accent"]);
+    for (words, says) in [
+        (&["find", "red"][..], "these exist: accent, font"),
+        (&["find", "acent"], "did you mean `accent`?"),
+        (&["find"], "helios find mouse"),
+        (&["find", "#"], "helios find mouse"),
+    ] {
+        let (code, text) = home.helios(words);
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains("fix:") && text.contains(says), "{text}");
+    }
+}
+
+#[test]
+fn find_names_programs_that_are_not_set_up() {
+    let home = Home::new("find_not_set_up");
+    home.write("Settings/system", FIND);
+    home.write(ZEN_SWITCH, "");
+    fs::remove_file(home.0.join(OBS)).unwrap();
+    assert!(home.helios(&["find", "zen"]).1.contains("not set up   Zen (see helios why accent)"));
+    assert!(home.helios(&["find", "obs"]).1.contains("not set up   OBS (see README)"));
+}
+
+#[test]
+fn find_works_with_a_bad_line_and_missing_files() {
+    let home = Home::new("find_broken");
+    home.write("Settings/system", "[LOOK]\naccent: rde\nfont_size: 11\n");
+    let (code, text) = home.helios(&["find", "red"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("line 2") && text.contains("accent: #f00d2b\n"), "{text}");
+    assert!(text.contains("  not set yet  ~/Settings/system has no usable line"), "{text}");
+    fs::remove_dir_all(home.0.join(".config")).unwrap();
+    fs::remove_dir_all(home.0.join("bin")).unwrap();
+    fs::remove_dir_all(home.0.join("Settings")).unwrap();
+    let (code, text) = home.helios(&["find", "color"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.starts_with("accent: unknown\n  about        color\n"), "{text}");
+}
+
+#[test]
+fn find_changes_nothing() {
+    let home = Home::new("find_changes_nothing");
+    // Once without a settings file, which other commands would write now.
+    for file in [None, Some(FIND), Some("[LOOK]\naccent: rde\n")] {
+        if let Some(text) = file {
+            home.write("Settings/system", text);
+        }
+        let before = all_files(&home.0);
+        for words in [&["find", "red"][..], &["find", "mouse"], &["find", "wifi"], &["find"]] {
+            home.helios(words);
+        }
+        assert!(all_files(&home.0) == before, "{file:?}");
+    }
+}

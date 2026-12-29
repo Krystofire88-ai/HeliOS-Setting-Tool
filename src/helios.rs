@@ -454,7 +454,7 @@ fn ask(name: &str, current: &str, expected: &str, wanted: &str) -> bool {
     std::io::stdin().read_line(&mut answer).is_ok() && answer.trim().eq_ignore_ascii_case("y")
 }
 
-fn with_note(p: &Program) -> String {
+pub fn with_note(p: &Program) -> String {
     if p.note.is_empty() { p.name.into() } else { format!("{} ({})", p.name, p.note) }
 }
 

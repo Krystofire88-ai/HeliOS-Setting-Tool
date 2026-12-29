@@ -1,5 +1,5 @@
-//! Every setting is one file here with three parts: its name and place in the settings
-//! file, a check of the value, and the programs that follow it.
+//! Every setting is one file here with four parts: its name and place in the settings
+//! file, words to find it by, a check of the value, and the programs that follow it.
 //!
 //! To add a setting, copy `cursor.rs`, change it, and add it to `ALL`.
 
@@ -20,6 +20,9 @@ pub struct Setting {
     pub section: &'static str,
     /// Shown in help and errors.
     pub example: &'static str,
+    /// Everyday words for `helios find`, small letters, for people who don't know the name.
+    /// Its programs and its value are found without standing here.
+    pub words: &'static [&'static str],
     /// Gives the value back the way helios writes it, or says what is wrong with it.
     pub check: fn(&str, &Path) -> Result<String>,
     /// Which programs follow, the most important one first.

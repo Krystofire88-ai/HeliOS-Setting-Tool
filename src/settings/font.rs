@@ -8,13 +8,23 @@ use crate::programs::{Kind, Part, Place, Program, Shape, Spot, run};
 use crate::system_file::suggest;
 use std::path::Path;
 
-pub const FONT: Setting =
-    Setting { name: "font", section: "LOOK", example: "Adwaita Sans", check, programs };
+pub const FONT: Setting = Setting {
+    name: "font",
+    section: "LOOK",
+    example: "Adwaita Sans",
+    words: &["text", "letter", "typeface", "readable", "gtk"],
+    check,
+    programs,
+};
 
 pub const FONT_SIZE: Setting = Setting {
     name: "font_size",
     section: "LOOK",
     example: "10",
+    words: &[
+        "text", "letter", "small", "smaller", "tiny", "big", "bigger", "large", "larger", "zoom",
+        "readable", "gtk",
+    ],
     check: check_size,
     programs: programs_size,
 };

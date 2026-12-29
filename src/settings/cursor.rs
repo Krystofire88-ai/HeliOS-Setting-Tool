@@ -6,8 +6,14 @@ use crate::programs::{Kind, Part, Place, Program, Shape, Spot};
 use crate::system_file::suggest;
 use std::path::Path;
 
-pub const CURSOR: Setting =
-    Setting { name: "cursor", section: "LOOK", example: "capitaine-cursors", check, programs };
+pub const CURSOR: Setting = Setting {
+    name: "cursor",
+    section: "LOOK",
+    example: "capitaine-cursors",
+    words: &["mouse", "pointer", "arrow", "theme", "gtk"],
+    check,
+    programs,
+};
 
 fn check(value: &str, home: &Path) -> Result<String> {
     let places = [home.join(".local/share/icons"), home.join(".icons"), "/usr/share/icons".into()];

@@ -25,6 +25,17 @@ Change a setting once, and every program follows. It runs on CachyOS with niri a
 
     $ helios undo
 
+Don't know what a setting is called? Search for what it is about. This changes nothing:
+
+    $ helios find zen
+    accent: #3a8be0
+      followed by  Zen (after you restart it)
+    startup: noctalia, zen-browser
+      is set to    zen-browser
+
+It looks at names, values, `$variables`, colors ("red"), programs, and everyday words such as "mouse". With several
+words you get the settings that fit the most of them, so `helios find the text is too small` shows `font_size`.
+
 `helios help` shows all commands. You can also edit `~/Settings/system` and save it:
 
     [VARIABLES]
@@ -87,13 +98,15 @@ Then choose it in OBS: Settings, Appearance, theme "Yami", style "HeliOS".
 
 1. `src/main.rs` reads the command and calls `src/helios.rs`, which does the work.
 2. `src/system_file.rs` reads the settings file.
-3. `src/settings/` has one file for each setting: its name, a check of the value, and the programs that follow.
+3. `src/settings/` has one file for each setting: its name, words to find it by, a check of the value, and the programs that follow.
    `src/programs.rs` knows how a program's value is read and written.
 4. For each program, helios reads the value it has now. If that isn't the old one, somebody chose it on purpose,
    so helios asks first.
 5. It keeps a copy of the file, replaces only the value, and tells the program to read its settings again.
 6. The copies are in `~/.local/state/helios/history`, one numbered folder per change. `undo` puts them back. If you
    edited a file since, only the value goes back.
+
+`src/find.rs` is `helios find`. It only reads.
 
 The other files are small: `color.rs` reads colors, `files.rs` writes safely, `history.rs` keeps the copies, and
 `problem.rs` is the shape of every error.
@@ -120,8 +133,8 @@ Then run `cargo test` and `helios check`.
 
 ## Add a setting yourself
 
-Copy `src/settings/cursor.rs`, change its three parts, and add it to `ALL` in `src/settings/mod.rs`. Commands, undo and
-history work without another line.
+Copy `src/settings/cursor.rs`, change its four parts, and add it to `ALL` in `src/settings/mod.rs`. Commands, undo,
+history and `find` work without another line.
 
 ## Test
 
