@@ -38,6 +38,8 @@ pub enum Kind {
         /// GNOME's word for our value.
         translate: fn(&str) -> String,
     },
+    /// It reads our settings file itself, so writing that file is all it takes.
+    ReadsSettings { file: PathBuf, now: fn(&Path) -> Result<String> },
     /// It is installed, but can't be changed right now.
     Blocked(Problem),
 }
@@ -209,6 +211,7 @@ impl Program {
                     (Part::All, _) => all,
                 })
             }
+            Kind::ReadsSettings { file, now } => now(file),
             Kind::Blocked(problem) => Err(problem.clone()),
         }
     }
@@ -227,6 +230,7 @@ impl Program {
             Kind::File { place, .. } => place.path().exists(),
             Kind::Follower { spot, .. } => spot.path.exists(),
             Kind::Gnome { key, .. } => gnome(key).is_ok(),
+            Kind::ReadsSettings { file, .. } => file.exists(),
             Kind::Blocked(_) => true,
         }
     }

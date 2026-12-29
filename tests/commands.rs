@@ -336,6 +336,31 @@ const STARTUP: &str =
     "// my programs\nspawn-at-startup \"bar\"\nspawn-sh-at-startup \"game -silent run://1\"\n";
 
 #[test]
+fn the_theme_is_a_line_that_helios_apps_read_and_undo_removes_it() {
+    let home = Home::new("theme");
+    for theme in ["nord", "dracula"] {
+        home.write(&format!("Settings/themes/{theme}"), "[THEME]\n");
+    }
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    assert!(!before[0].contains("[THEME]"), "nobody has chosen one yet");
+    let (code, text) = home.helios(&["set", "theme", "nord"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("theme: catppuccin_mocha -> nord"), "{text}");
+    assert!(text.contains("changed      HeliOS apps"), "{text}");
+    assert!(home.read("Settings/system").ends_with("[THEME]\ntheme: nord\n"));
+    let (_, text) = home.helios(&["check"]);
+    assert!(text.contains("theme: nord\n  follows      HeliOS apps"), "{text}");
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.everything(), before);
+    // Written by hand, and a name that doesn't exist.
+    home.write("Settings/system", &format!("{}\n[THEME]\ntheme: dracula // dark\n", before[0]));
+    assert!(home.helios(&["apply"]).1.contains("theme: catppuccin_mocha -> dracula"));
+    assert!(home.helios(&["set", "theme", "nrod"]).1.contains("did you mean `nord`?"));
+    assert!(home.read("Settings/system").contains("theme: dracula // dark"));
+}
+
+#[test]
 fn the_cursor_reaches_gnome_and_niri_and_undo_restores_every_byte() {
     let home = Home::new("cursor");
     home.helios(&["get", "accent"]);

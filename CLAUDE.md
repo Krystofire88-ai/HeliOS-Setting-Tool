@@ -1,7 +1,7 @@
 # Settings tool
 
 `helios`: change a setting once, and every program follows, with undo. Runs on CachyOS and niri.
-Spec: `../specs/10-settings-tool.md`. All five settings of section 5 are built. So are all commands of section 4.
+Spec: `../specs/10-settings-tool.md`. All five settings of section 5 are built, and `theme` for the HeliOS apps. So are all commands of section 4.
 Next: the workspace of a startup app, which the settings file has no way to write yet. Then what section 8 calls "Later".
 
 ## Commands

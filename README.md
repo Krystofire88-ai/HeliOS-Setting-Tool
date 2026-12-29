@@ -7,6 +7,7 @@ Change a setting once, and every program follows. It runs on CachyOS with niri a
 | `accent` | Noctalia, GTK, Qt, niri, kitty's cursor, anyrun, GNOME, OBS, Zen |
 | `font`, `font_size` | GTK apps. The font also in Noctalia, if it isn't one you chose there yourself |
 | `cursor` | GTK apps, niri, and apps started from then on |
+| `theme` | HeliOS apps. The themes are the files in `~/Settings/themes`. Your `accent` counts more than the theme's own |
 | `file_picker` | apps that ask the system for a file |
 | `startup` | niri, from the next login |
 

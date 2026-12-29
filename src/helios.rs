@@ -214,7 +214,11 @@ impl Helios {
         let current = p.current()?;
         let wanted = p.wanted(&step.new);
         if current == wanted {
-            return Ok(Outcome::Already);
+            return Ok(match p.kind {
+                // The settings file was written just before this.
+                Kind::ReadsSettings { .. } => Outcome::Changed,
+                _ => Outcome::Already,
+            });
         }
         let expected = p.wanted(&step.old);
         let chosen = current != expected && current != programs::NONE_YET;
@@ -240,7 +244,7 @@ impl Helios {
                 change.keep(&name, "after", &wanted)?;
                 programs::set_gnome(key, part, &wanted)?;
             }
-            Kind::Follower { .. } | Kind::Blocked(_) => {}
+            Kind::Follower { .. } | Kind::ReadsSettings { .. } | Kind::Blocked(_) => {}
         }
         Ok(Outcome::Changed)
     }
@@ -408,7 +412,7 @@ fn undo_one(p: &Program, before: &str, after: &str) -> Result<Outcome> {
             }
             programs::set_gnome(key, part, before)?;
         }
-        Kind::Follower { .. } | Kind::Blocked(_) => {}
+        Kind::Follower { .. } | Kind::ReadsSettings { .. } | Kind::Blocked(_) => {}
     }
     Ok(Outcome::Changed)
 }

@@ -33,6 +33,7 @@ helios: change a setting once, and every program follows
   accent       a color
   font         a font you have installed, and font_size for its size
   cursor       the theme of the mouse cursor
+  theme        the look of the HeliOS apps, one of the files in ~/Settings/themes
   file_picker  which window opens when an app asks for a file
   startup      what starts when you log in. Only in the file, one line for each
 

@@ -8,6 +8,7 @@ mod cursor;
 mod file_picker;
 mod font;
 pub mod startup;
+mod theme;
 
 pub use accent::{ACCENT, not_set_up};
 
@@ -29,13 +30,14 @@ pub struct Setting {
     pub programs: fn(&Path) -> Vec<Program>,
 }
 
-pub const ALL: [&Setting; 6] = [
+pub const ALL: [&Setting; 7] = [
     &ACCENT,
     &font::FONT,
     &font::FONT_SIZE,
     &cursor::CURSOR,
     &file_picker::FILE_PICKER,
     &startup::STARTUP,
+    &theme::THEME,
 ];
 
 impl Setting {
