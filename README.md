@@ -60,7 +60,8 @@ One save is one change, and one `helios undo` takes it back. A line with a mista
 - **Noctalia** gets a palette of its own, called `HeliOS`, and switches to it. Your palettes stay as they are. A light theme
   switches Noctalia to light mode. GTK and Qt take their colors from Noctalia.
 - **kitty** gets background, text, selection and its 16 colors in `current-theme.conf`. Transparency, the tab bar and all other
-  lines stay. The first theme replaces the colors you have there, and `helios undo` brings them back.
+  lines stay. A theme can name two of them itself: `purple`, and `terminal_selection` if it differs from the apps' `selection`.
+  The first theme replaces the colors you have there, and `helios undo` brings them back.
 - **Wallpaper:** `wallpaper: ~/Pictures/red.png` in a theme shows this picture. If it names a folder, the first picture by name
   is shown. A theme without this line leaves your wallpaper alone.
 - **See it first:** write the theme into `~/Settings/system` and run `helios check`. It lists every color that would change.

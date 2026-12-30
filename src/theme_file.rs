@@ -78,6 +78,8 @@ impl Theme {
             "accent" => Color(0xcb, 0xa6, 0xf7),
             "surface" => between(0.1),
             "selection" => between(0.3),
+            // Its own name, because the terminal changes the text on it too, and the apps don't.
+            "terminal_selection" => self.color("selection"),
             "border_color" => between(0.2),
             "text_dim" => between(0.75),
             "success" => by_background(Color(0xa6, 0xe3, 0xa1), Color(0x40, 0xa0, 0x2b)),
@@ -110,7 +112,8 @@ impl Theme {
         let red = called(&["red"], &["accent", "error"]).unwrap_or(usual_red);
         let blue = called(&["blue"], &["link", "info", "accent"]).unwrap_or(self.color("link"));
         let cyan = called(&["teal"], &["info", "link", "accent"]).unwrap_or(self.color("info"));
-        let magenta = called(&["purple", "pink"], &["accent", "link", "info"]);
+        let magenta = self.own("purple");
+        let magenta = magenta.or(called(&["purple", "pink"], &["accent", "link", "info"]));
         let magenta = magenta.unwrap_or(red.mix(blue, 0.5));
         let colors = [red, self.color("success"), self.color("warning"), blue, magenta, cyan];
 
@@ -187,6 +190,16 @@ mod tests {
         assert_eq!(red(&[("accent", "#f00d2b"), ("error", "#faaaac")]), "#f00d2b");
         assert_eq!(red(&[("accent", "#89b4fa"), ("error", "#e06c75")]), "#e06c75");
         assert_eq!(red(&[("accent", "#89b4fa"), ("error", "#0000ff")]), "#f38ba8");
+    }
+
+    #[test]
+    fn a_theme_can_name_its_purple_and_the_terminals_selection() {
+        let named =
+            theme(&[("accent", "#cba6f7"), ("purple", "#bc8cff"), ("selection", "#111111")]);
+        assert_eq!(named.terminal()[5].to_string(), "#bc8cff");
+        assert_eq!(named.color("terminal_selection").to_string(), "#111111");
+        let blue = theme(&[("selection", "#111111"), ("terminal_selection", "#58a6ff")]);
+        assert_eq!(blue.color("terminal_selection").to_string(), "#58a6ff");
     }
 
     #[test]

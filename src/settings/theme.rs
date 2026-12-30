@@ -109,7 +109,7 @@ fn programs(home: &Path) -> Vec<Program> {
         Place::Colors(path.clone(), lines.collect())
     };
     let (background, text) = (theme.color("background"), theme.color("text"));
-    let selection = theme.color("selection");
+    let selection = theme.color("terminal_selection");
     let mut kitty = vec![
         ("background", 0, background),
         ("foreground", 0, text),
@@ -229,7 +229,7 @@ pub fn palette(home: &Path) -> Kind {
     ] {
         lines += &format!("    \"m{name}\": \"{color}\",\n");
     }
-    let selection = theme.color("selection");
+    let selection = theme.color("terminal_selection");
     lines += "    \"terminal\": {\n";
     for (name, color) in [
         ("foreground", theme.color("text")),
