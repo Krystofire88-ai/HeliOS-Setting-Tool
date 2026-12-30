@@ -9,6 +9,7 @@ mod problem;
 mod programs;
 mod settings;
 mod system_file;
+mod theme_file;
 
 use helios::Helios;
 use problem::{Problem, Result, problem};
@@ -33,7 +34,7 @@ helios: change a setting once, and every program follows
   accent       a color
   font         a font you have installed, and font_size for its size
   cursor       the theme of the mouse cursor
-  theme        the look of the HeliOS apps, and the accent everywhere. The files in ~/Settings/themes
+  theme        the colors of everything, and the wallpaper if the theme has one. The files in ~/Settings/themes
   file_picker  which window opens when an app asks for a file
   startup      what starts when you log in. Only in the file, one line for each
 

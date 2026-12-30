@@ -3,6 +3,7 @@
 //! To add a program that keeps its color in a text file, add one `Program` to `programs`.
 
 use super::Setting;
+use super::theme::{PALETTE, palette};
 use crate::color::Color;
 use crate::files;
 use crate::problem::{Result, problem};
@@ -67,22 +68,26 @@ fn programs(home: &Path) -> Vec<Program> {
     let qt = |name, folder: &str| Program {
         name,
         kind: Kind::Follower {
-            spot: Spot {
+            place: Place::Spot(Spot {
                 pass: 21,
                 ..spot(&format!("{folder}/colors/noctalia.conf"), &["active_colors"], "#")
-            },
+            }),
             nudge: Some(config.join(format!("{folder}/{folder}.conf"))),
         },
         note: "through Noctalia, open windows after 3 seconds",
     };
 
     let mut programs = vec![];
-    programs.extend(noctalia(&config));
+    programs.extend(noctalia(home, &config));
     programs.extend([
         Program {
             name: "GTK 4",
             kind: Kind::Follower {
-                spot: spot("gtk-4.0/noctalia.css", &["@define-color accent_color"], "/*"),
+                place: Place::Spot(spot(
+                    "gtk-4.0/noctalia.css",
+                    &["@define-color accent_color"],
+                    "/*",
+                )),
                 nudge: None,
             },
             note: "through Noctalia, open windows after reopening them",
@@ -137,9 +142,11 @@ fn programs(home: &Path) -> Vec<Program> {
 }
 
 /// Noctalia keeps its colors in a palette, once for dark and once for light mode.
-fn noctalia(config: &Path) -> Option<Program> {
+fn noctalia(home: &Path, config: &Path) -> Option<Program> {
     let scheme = run(&["noctalia", "msg", "color-scheme-get"]).ok()?;
     let kind = match scheme.split_once(' ') {
+        // The text on the accent and its darker shades depend on it, so all of it is written.
+        Some(("custom", PALETTE)) => palette(home),
         Some(("custom", name)) => {
             let light = run(&["noctalia", "msg", "theme-mode-get"]).is_ok_and(|m| m == "light");
             Kind::File {

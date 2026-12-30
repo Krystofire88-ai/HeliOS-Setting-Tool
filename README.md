@@ -7,7 +7,7 @@ Change a setting once, and every program follows. It runs on CachyOS with niri a
 | `accent` | Noctalia, GTK, Qt, niri, kitty's cursor, anyrun, GNOME, OBS, Zen |
 | `font`, `font_size` | GTK apps. The font also in Noctalia, if it isn't one you chose there yourself |
 | `cursor` | GTK apps, niri, and apps started from then on |
-| `theme` | HeliOS apps. The themes are the files in `~/Settings/themes`. The theme's accent becomes your `accent`, so all programs above follow it too. Set another `accent` afterwards if you like |
+| `theme` | HeliOS apps, Noctalia, kitty, anyrun, GTK and Qt get its colors, and Noctalia its wallpaper. The themes are the files in `~/Settings/themes`. The theme's accent becomes your `accent`, so all programs above follow it too. Set another `accent` afterwards if you like |
 | `file_picker` | apps that ask the system for a file |
 | `startup` | niri, from the next login |
 
@@ -52,6 +52,19 @@ words you get the settings that fit the most of them, so `helios find the text i
 
 A setting without a line isn't touched. `[STARTUP]` replaces all startup lines in niri's file, so list every program.
 One save is one change, and one `helios undo` takes it back. A line with a mistake is explained and skipped. The others still count.
+
+### Themes
+
+    $ helios set theme catppuccin_latte
+
+- **Noctalia** gets a palette of its own, called `HeliOS`, and switches to it. Your palettes stay as they are. A light theme
+  switches Noctalia to light mode. GTK and Qt take their colors from Noctalia.
+- **kitty** gets background, text, selection and its 16 colors in `current-theme.conf`. Transparency, the tab bar and all other
+  lines stay. The first theme replaces the colors you have there, and `helios undo` brings them back.
+- **Wallpaper:** `wallpaper: ~/Pictures/red.png` in a theme shows this picture. If it names a folder, the first picture by name
+  is shown. A theme without this line leaves your wallpaper alone.
+- **See it first:** write the theme into `~/Settings/system` and run `helios check`. It lists every color that would change.
+  If `helios watch` is running, saving already applies it.
 
 ## Install
 
@@ -110,7 +123,7 @@ Then choose it in OBS: Settings, Appearance, theme "Yami", style "HeliOS".
 6. The copies are in `~/.local/state/helios/history`, one numbered folder per change. `undo` puts them back. If you
    edited a file since, only the value goes back.
 
-`src/find.rs` is `helios find`. It only reads.
+`src/theme_file.rs` reads a theme and works out the colors it leaves out. `src/find.rs` is `helios find`. It only reads.
 
 The other files are small: `color.rs` reads colors, `files.rs` writes safely, `history.rs` keeps the copies, and
 `problem.rs` is the shape of every error.

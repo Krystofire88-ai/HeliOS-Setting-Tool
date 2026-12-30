@@ -11,7 +11,7 @@ pub mod startup;
 mod theme;
 
 pub use accent::{ACCENT, not_set_up};
-pub use theme::{THEME, accent_of};
+pub use theme::{PALETTE, THEME};
 
 use crate::problem::Result;
 use crate::programs::Program;

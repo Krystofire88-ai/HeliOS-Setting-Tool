@@ -10,21 +10,66 @@ use std::time::{Duration, Instant};
 
 const NIRI: &str =
     "focus-ring {\n    active-color \"#f00d2b\"\n    inactive-color \"#505050\"\n}\n";
-const PALETTE: &str = "{\n \"dark\": {\n  \"mPrimary\": \"#f00d2b\",\n  \"mHover\": \"#AA010\"\n },\n \"light\": {\n  \"mPrimary\": \"#c4342b\"\n }\n}\n";
-const KITTY: &str = "cursor_trail 3\ncursor #F00D2B\ncolor1 #f00d2b\n";
+const PALETTE: &str = "{\n \"dark\": {\n  \"mPrimary\": \"#f00d2b\",\n  \"mSurface\": \"#040d12\",\n  \"mOnSurface\": \"#cccddd\",\n  \"mHover\": \"#AA010\"\n },\n \"light\": {\n  \"mPrimary\": \"#c4342b\"\n }\n}\n";
+const KITTY: &str = "# mine\nforeground #cccddd\nbackground #040D12\nselection_foreground #0d1117\nselection_background #58a6ff\ncursor_trail 3\ncursor #F00D2B\nbackground_opacity 0.6\ntab_bar_background #010409\ncolor0 #484f58\ncolor1 #f00d2b\ncolor2 #3fb950\ncolor3 #d29922\ncolor4 #58a6ff\ncolor5 #bc8cff\ncolor6 #39c5cf\ncolor7 #b1bac4\ncolor8 #6e7681\ncolor9 #f4444C\ncolor10 #56d364\ncolor11 #e3b341\ncolor12 #79c0ff\ncolor13 #d2a8ff\ncolor14 #56d4dd\ncolor15 #ffffff\n";
+const ANYRUN: &str = "@define-color accent #f00d2b;\n@define-color bg-color #040d12;\n@define-color fg-color #cccddd;\n@define-color desc-color #bbbccc;\nbox { color: @fg-color; }\n";
 
 const ZEN: &str = ".config/zen/abc.Default (release)/chrome/userChrome.css";
 const ZEN_SWITCH: &str = ".config/zen/abc.Default (release)/user.js";
 const ZEN_STYLE: &str = "/* my own */\n#urlbar { color: #123456; }\n";
 
-/// Like Noctalia's file for Qt: 21 other colors, then the accent.
+/// Like Noctalia's file for Qt: the text, 20 other colors, of which we look at the background,
+/// then the accent.
 fn qt_colors(accent: &str) -> String {
-    format!("[ColorScheme]\nactive_colors={}{accent}\n", "#040d12, ".repeat(21))
+    format!("[ColorScheme]\nactive_colors=#cccddd, {}{accent}\n", "#040d12, ".repeat(20))
+}
+
+/// Like Noctalia's files for GTK.
+fn gtk_colors(accent: &str) -> String {
+    format!(
+        "@define-color accent_color {accent};\n@define-color window_bg_color #040d12;\n\
+         @define-color window_fg_color #cccddd;\n"
+    )
 }
 
 const PORTALS: &str = ".config/xdg-desktop-portal/portals.conf";
 const NOCTALIA: &str = ".local/state/noctalia/settings.toml";
-const NOCTALIA_TEXT: &str = "[bar.default]\nfont_family = \"Old Font\"\n[clock]\nfont_family = \"Mine\"\n[shell]\nfont_family = \"Old Font\"\n";
+const NOCTALIA_TEXT: &str = "[bar.default]\nfont_family = \"Old Font\"\n[clock]\nfont_family = \"Mine\"\n[shell]\nfont_family = \"Old Font\"\n[theme]\ncustom_palette = \"Theme\"\nmode = \"dark\"\nsource = \"custom\"\n[wallpaper.default]\npath = \"/old.png\"\n[wallpaper.monitors.DP-3]\npath = \"/old.png\"\n";
+
+/// The stand-in for Noctalia. Like the real one, 5.8.0, it
+/// - writes what it is told into its settings, and reads them again on `config-reload`,
+/// - but ignores a file that is the same as the one it wrote last,
+/// - writes the palette's colors into the GTK and Qt files,
+/// - refuses a picture that isn't there.
+const NOCTALIA_PROGRAM: &str = r#"
+settings=$HOME/.local/state/noctalia/settings.toml; memory=$HOME/noctalia
+value() { sed -n "/^\[$2\]/,/^path\|^source/ s/^$3 = \"\(.*\)\"/\1/p" $1; }
+wrote() { cat $memory > $settings; cat $memory > $memory-last; }
+spread() {
+    palette=$HOME/.config/noctalia/palettes/$(value $memory theme custom_palette).json
+    color() { sed -n "/\"$(value $memory theme mode)\"/,\$ { /\"$1\"/ { s/.*\"\(#.*\)\".*/\1/p; q } }" $palette; }
+    accent=$(color mPrimary); back=$(color mSurface); text=$(color mOnSurface)
+    for gtk in 3 4; do
+        echo "@define-color accent_color $accent;
+@define-color window_bg_color $back;
+@define-color window_fg_color $text;" > $HOME/.config/gtk-$gtk.0/noctalia.css
+    done
+    row="$text, "; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do row="$row$back, "; done
+    echo "[ColorScheme]
+active_colors=$row$accent" > $HOME/.config/qt6ct/colors/noctalia.conf
+}
+case $2 in
+    color-scheme-get) echo $(value $memory theme source) $(value $memory theme custom_palette);;
+    theme-mode-get) value $memory theme mode;;
+    wallpaper-get) value $memory wallpaper.${3:+monitors.}${3:-default} path;;
+    color-scheme-set) sed -i "s/^source = .*/source = \"$3\"/; s/^custom_palette = .*/custom_palette = \"$4\"/" $memory; wrote; spread;;
+    theme-mode-set) sed -i "s/^mode = .*/mode = \"$3\"/" $memory; wrote; spread;;
+    wallpaper-set) for picture; do :; done
+        [ -f "$picture" ] || { echo "error: path does not exist or is not a regular file" >&2; exit 1; }
+        from='^'; [ $# = 3 ] || from="^\[wallpaper.monitors.$3\]"
+        sed -i "/$from/,\$ s|^path = .*|path = \"$picture\"|" $memory; wrote;;
+    config-reload) [ "$(cat $settings; echo .)" = "$(cat $memory-last 2>/dev/null; echo .)" ] || cat $settings > $memory; spread;;
+esac"#;
 
 const OBS: &str = ".config/obs-studio/themes/HeliOS.ovt";
 
@@ -50,15 +95,11 @@ impl Home {
         );
         home.write(".config/qt6ct/qt6ct.conf", "[Appearance]\ncustom_palette=true\n");
         home.write(".config/qt6ct/colors/noctalia.conf", &qt_colors("#f00d2b"));
-        // The stand-in for Noctalia copies the palette's color into the GTK and Qt files.
-        home.program(
-            "noctalia",
-            "case $2 in color-scheme-get) echo custom Theme;; theme-mode-get) echo dark;; \
-             config-reload) c=$(sed -n '3s/.*\"\\(#.*\\)\".*/\\1/p' $HOME/.config/noctalia/palettes/Theme.json); \
-             echo \"@define-color accent_color $c;\" > $HOME/.config/gtk-4.0/noctalia.css; \
-             sed -i \"s/#[0-9a-f]*$/$c/\" $HOME/.config/qt6ct/colors/noctalia.conf;; esac",
-        );
-        home.write(".config/gtk-4.0/noctalia.css", "@define-color accent_color #f00d2b;\n");
+        home.program("noctalia", NOCTALIA_PROGRAM);
+        for gtk in ["gtk-3.0", "gtk-4.0"] {
+            home.write(&format!(".config/{gtk}/noctalia.css"), &gtk_colors("#f00d2b"));
+        }
+        home.write(".config/anyrun/style.css", ANYRUN);
         home.program(
             "gsettings",
             "f=$HOME/gnome; [ $3 = accent-color ] || f=$f-$3; \
@@ -78,6 +119,7 @@ impl Home {
             "[preferred]\ndefault=gnome;\norg.freedesktop.impl.portal.FileChooser=gtk\n",
         );
         home.write(NOCTALIA, NOCTALIA_TEXT);
+        home.write("noctalia", NOCTALIA_TEXT);
         home.program("fc-list", "echo 'Old Font'; echo 'New Font,New Font Bold'; echo Pixel");
         home.program("systemctl", "echo $* >> $HOME/systemctl.log");
         home.program("pkill", "echo $* >> $HOME/pkill.log");
@@ -118,12 +160,22 @@ impl Home {
         (out.status.code().unwrap(), String::from_utf8(text).unwrap())
     }
 
+    /// Like a choice you make in Noctalia itself.
+    fn in_noctalia(&self, words: &str) {
+        let mut c = Command::new(self.0.join("bin/noctalia"));
+        c.arg("msg").args(words.split(' '));
+        c.env("HOME", &self.0).env("PATH", self.0.join("bin"));
+        assert!(c.status().unwrap().success());
+    }
+
     fn everything(&self) -> Vec<String> {
         [
             "Settings/system",
             ".config/niri/config.kdl",
             ".config/noctalia/palettes/Theme.json",
             ".config/kitty/current-theme.conf",
+            ".config/anyrun/style.css",
+            ".config/gtk-3.0/noctalia.css",
             ".config/gtk-4.0/noctalia.css",
             ".config/qt6ct/qt6ct.conf",
             ".config/qt6ct/colors/noctalia.conf",
@@ -536,6 +588,304 @@ fn all_files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     }
     all.sort();
     all
+}
+
+/// A dark theme, a light one, and krystofire's own, whose colors the programs have before.
+fn write_themes(home: &Home) {
+    home.write(
+        "Settings/themes/mocha",
+        "[THEME]\nbackground: #1e1e2e\nsurface: #313244\ntext: #cdd6f4\ntext_dim: #a6adc8\naccent: #cba6f7\n\
+         selection: #585b70\nlink: #89b4fa\nsuccess: #a6e3a1\nwarning: #f9e2af\nerror: #f38ba8\ninfo: #89dceb\n",
+    );
+    home.write(
+        "Settings/themes/latte",
+        "[THEME]\nbackground: #eff1f5\ntext: #4c4f69\naccent: #8839ef\nerror: #d20f39\n",
+    );
+    home.write(
+        "Settings/themes/my_red",
+        "[THEME]\nbackground: #040d12\nsurface: #3a1616\ntext: #cccddd\ntext_dim: #b1bac4\naccent: #f00d2b\n\
+         link: #58a6ff\nsuccess: #3fb950\nwarning: #d29922\nerror: #faaaac\ninfo: #39c5cf\nborder_color: #6e4a4a\n",
+    );
+}
+
+const HELIOS_PALETTE: &str = ".config/noctalia/palettes/HeliOS.json";
+
+#[test]
+fn a_theme_reaches_every_program_and_undo_restores_every_byte() {
+    for (theme, background, text, accent, on_accent, mode) in [
+        ("mocha", "#1e1e2e", "#cdd6f4", "#cba6f7", "#1e1e2e", "dark"),
+        ("latte", "#eff1f5", "#4c4f69", "#8839ef", "#eff1f5", "light"),
+        ("my_red", "#040d12", "#cccddd", "#f00d2b", "#ffffff", "dark"),
+    ] {
+        let home = Home::new(&format!("theme_{theme}"));
+        write_themes(&home);
+        home.helios(&["get", "accent"]);
+        let before = all_files(&home.0.join(".config"));
+        let others = home.everything();
+
+        let (code, said) = home.helios(&["set", "theme", theme]);
+        assert_eq!(code, 0, "{said}");
+        let palette = home.read(HELIOS_PALETTE);
+        for (name, color) in [
+            ("mPrimary", accent),
+            ("mOnPrimary", on_accent),
+            ("mSurface", background),
+            ("mOnSurface", text),
+        ] {
+            assert_eq!(palette.matches(&format!("\"{name}\": \"{color}\"")).count(), 2, "{name}");
+        }
+        assert_eq!(home.read(".config/noctalia/palettes/Theme.json"), PALETTE, "yours stays");
+        let noctalia = home.read(NOCTALIA);
+        assert!(noctalia.contains("custom_palette = \"HeliOS\""), "{noctalia}");
+        assert!(noctalia.contains(&format!("mode = \"{mode}\"")), "{noctalia}");
+        for gtk in ["gtk-3.0", "gtk-4.0"] {
+            let gtk = home.read(&format!(".config/{gtk}/noctalia.css"));
+            assert!(
+                gtk.contains(background) && gtk.contains(text) && gtk.contains(accent),
+                "{gtk}"
+            );
+        }
+        assert!(home.read(".config/qt6ct/colors/noctalia.conf").contains(background));
+
+        let kitty = home.read(".config/kitty/current-theme.conf");
+        for line in [
+            &format!("\nbackground {background}\n"),
+            &format!("\nforeground {text}\n"),
+            &format!("\ncursor {accent}\n"),
+            "# mine\n",
+            "\nbackground_opacity 0.6\n",
+            "\ntab_bar_background #010409\n",
+        ] {
+            assert!(kitty.to_lowercase().contains(line), "{line}: {kitty}");
+        }
+        let anyrun = home.read(".config/anyrun/style.css");
+        assert!(anyrun.contains(&format!("bg-color {background};")), "{anyrun}");
+        assert!(anyrun.contains(&format!("accent {accent};")), "{anyrun}");
+
+        assert_eq!(home.helios(&["undo"]).0, 0);
+        assert!(all_files(&home.0.join(".config")) == before, "{theme}");
+        assert_eq!(home.everything(), others, "{theme}");
+    }
+}
+
+#[test]
+fn undo_goes_back_theme_by_theme_and_check_agrees() {
+    let home = Home::new("theme_twice");
+    write_themes(&home);
+    home.helios(&["get", "accent"]);
+    let first = home.everything();
+    home.helios(&["set", "theme", "mocha"]);
+    let mocha = (home.everything(), home.read(HELIOS_PALETTE));
+    home.helios(&["set", "accent", "#ffffff"]);
+    // The palette is worked out again, so that text on a white accent is dark.
+    assert!(home.read(HELIOS_PALETTE).contains("\"mOnPrimary\": \"#1e1e2e\""));
+    assert_eq!(home.read(".config/noctalia/palettes/Theme.json"), PALETTE);
+    let (code, text) = home.helios(&["set", "theme", "latte"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, text) = home.helios(&["check"]);
+    let theme = text.split("theme: latte").nth(1).unwrap();
+    assert!(!theme.contains("has its own"), "{text}");
+
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!((home.everything(), home.read(HELIOS_PALETTE)), mocha);
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.everything(), first);
+    assert!(!home.0.join(HELIOS_PALETTE).exists());
+}
+
+#[test]
+fn an_accent_written_with_a_new_theme_does_not_go_into_your_palette() {
+    let home = Home::new("theme_and_accent");
+    write_themes(&home);
+    home.helios(&["get", "accent"]);
+    home.write("Settings/system", "[LOOK]\naccent: #3a8be0\n[THEME]\ntheme: mocha\n");
+    let (code, text) = home.helios(&["apply"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(home.read(".config/noctalia/palettes/Theme.json"), PALETTE);
+    assert!(home.read(HELIOS_PALETTE).contains("\"mPrimary\": \"#3a8be0\""));
+}
+
+#[test]
+fn a_color_or_palette_chosen_by_hand_since_the_last_theme_is_left_alone() {
+    let home = Home::new("theme_by_hand");
+    write_themes(&home);
+    home.helios(&["set", "theme", "mocha"]);
+    let kitty = home.read(".config/kitty/current-theme.conf");
+    home.write(".config/kitty/current-theme.conf", &kitty.replace("#1e1e2e", "#111111"));
+    let (code, text) = home.helios(&["set", "theme", "latte"]);
+    assert_eq!(code, 2, "{text}");
+    // Only the color that differs is named, not all twenty.
+    let line = "left alone   kitty: has background #111111, helios expected background #1e1e2e\n";
+    assert!(text.contains(line), "{text}");
+
+    // Undo keeps a palette you chose in Noctalia, and then nothing of yours is lost.
+    home.in_noctalia("color-scheme-set custom Theme");
+    let (code, text) = home.helios(&["undo"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("Noctalia: was changed to custom Theme"), "{text}");
+}
+
+#[test]
+fn a_theme_brings_its_wallpaper_and_one_undo_takes_both_back() {
+    let home = Home::new("wallpaper");
+    write_themes(&home);
+    for picture in
+        ["Pictures/one.png", "Pictures/red/b.png", "Pictures/red/a.JPG", "Pictures/red/0.txt"]
+    {
+        home.write(picture, "");
+    }
+    fs::create_dir_all(home.0.join("Pictures/empty")).unwrap();
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    let picture = |path: &str| home.0.join(path).display().to_string();
+
+    for (written, shown) in [
+        ("~/Pictures/one.png // my render", picture("Pictures/one.png")),
+        ("~/Pictures/red", picture("Pictures/red/a.JPG")),
+    ] {
+        home.write(
+            "Settings/themes/art",
+            &format!("[THEME]\ninherit: system/mocha\nwallpaper: {written}\n"),
+        );
+        let (code, text) = home.helios(&["set", "theme", "art"]);
+        assert_eq!(code, 0, "{text}");
+        assert!(text.contains("changed      Noctalia's wallpaper"), "{text}");
+        assert_eq!(home.read(NOCTALIA).matches(&format!("path = \"{shown}\"")).count(), 2);
+        // The old theme says nothing about a wallpaper, and undo still brings it back.
+        assert_eq!(home.helios(&["undo"]).0, 0);
+        assert_eq!(home.everything(), before);
+    }
+
+    // A wrong one: the colors still change, and the message names the path.
+    for (written, why) in [
+        ("~/Pictures/gone.png", "it isn't there"),
+        ("~/Pictures/empty", "no picture in it"),
+        ("~/Pictures/red/0.txt", "isn't a picture"),
+        ("red.png", "doesn't start with"),
+    ] {
+        home.write(
+            "Settings/themes/art",
+            &format!("[THEME]\ninherit: system/mocha\nwallpaper: {written}\n"),
+        );
+        let (code, text) = home.helios(&["set", "theme", "art"]);
+        assert_eq!(code, 2, "{text}");
+        let name = written.rsplit('/').next().unwrap();
+        assert!(text.contains("FAILED       Noctalia's wallpaper"), "{text}");
+        assert!(text.contains(why) && text.contains(name), "{text}");
+        assert!(home.read(".config/kitty/current-theme.conf").contains("background #1e1e2e"));
+        assert_eq!(home.read(NOCTALIA).matches("/old.png").count(), 2);
+        assert_eq!(home.helios(&["undo"]).0, 0);
+        assert_eq!(home.everything(), before);
+    }
+
+    // Without the line, the wallpaper isn't even mentioned.
+    assert!(!home.helios(&["set", "theme", "mocha"]).1.contains("wallpaper"));
+}
+
+fn home_with_themes(name: &str) -> Home {
+    let home = Home::new(name);
+    write_themes(&home);
+    home.helios(&["get", "accent"]);
+    home
+}
+
+const YOUR_PALETTE: &str = ".config/noctalia/palettes/Theme.json";
+
+#[test]
+fn a_theme_never_writes_into_your_palette_if_noctalia_refuses_to_switch() {
+    // Noctalia refuses to switch.
+    let home = home_with_themes("theme_refused");
+    let refuses =
+        NOCTALIA_PROGRAM.replace("color-scheme-set)", "color-scheme-set) echo no >&2; exit 1;");
+    home.program("noctalia", &refuses);
+    let (code, text) = home.helios(&["set", "theme", "mocha"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("FAILED       Noctalia"), "{text}");
+    assert_eq!(home.read(YOUR_PALETTE), PALETTE);
+}
+
+#[test]
+fn a_theme_leaves_your_palette_alone_if_you_chose_it_again() {
+    let home = home_with_themes("theme_declined");
+    home.helios(&["set", "theme", "my_red"]);
+    home.in_noctalia("color-scheme-set custom Theme");
+    let (code, text) = home.helios(&["set", "theme", "mocha"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(home.read(YOUR_PALETTE), PALETTE);
+}
+
+#[test]
+fn undoing_an_accent_changes_the_palette_it_was_set_in() {
+    let home = home_with_themes("accent_other_palette");
+    home.helios(&["set", "theme", "mocha"]);
+    let ours = home.read(HELIOS_PALETTE);
+    home.helios(&["set", "accent", "#f00d2b"]);
+    home.in_noctalia("color-scheme-set custom Theme");
+    home.helios(&["undo"]);
+    assert_eq!(home.read(YOUR_PALETTE), PALETTE);
+    assert_eq!(home.read(HELIOS_PALETTE), ours);
+
+    // The other way round: set in yours, and then HeliOS chosen by hand.
+    home.helios(&["set", "accent", "#3a8be0", "--yes"]);
+    assert!(home.read(YOUR_PALETTE).contains("#3a8be0"));
+    home.in_noctalia("color-scheme-set custom HeliOS");
+    home.helios(&["undo"]);
+    assert_eq!(home.read(YOUR_PALETTE), PALETTE);
+    assert_eq!(home.read(HELIOS_PALETTE), ours);
+}
+
+#[test]
+fn undoing_a_font_after_a_theme_reaches_the_running_noctalia() {
+    let home = home_with_themes("font_after_theme");
+    home.helios(&["set", "theme", "mocha"]);
+    let before = home.read(NOCTALIA);
+    home.helios(&["set", "font", "New Font"]);
+    assert!(home.read("noctalia").contains("New Font"));
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.read(NOCTALIA), before);
+    assert!(!home.read("noctalia").contains("New Font"), "Noctalia ignored the file");
+}
+
+#[test]
+fn a_failed_write_does_not_look_like_your_own_choice_later() {
+    let home = home_with_themes("kitty_locked");
+    let kitty = home.0.join(".config/kitty");
+    fs::set_permissions(&kitty, fs::Permissions::from_mode(0o555)).unwrap();
+    let (code, text) = home.helios(&["set", "theme", "mocha"]);
+    fs::set_permissions(&kitty, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(code == 2 && text.contains("FAILED       kitty"), "{text}");
+    home.helios(&["apply"]);
+    assert!(home.read(".config/kitty/current-theme.conf").contains("background #1e1e2e"));
+}
+
+#[test]
+fn every_screen_gets_its_own_wallpaper_back() {
+    let home = home_with_themes("screens");
+    for picture in ["a.png", "one.png", "two.png", "z.png"] {
+        home.write(picture, "");
+    }
+    let picture = |name: &str| home.0.join(name).display().to_string();
+    home.write("Settings/themes/art", "[THEME]\ninherit: system/mocha\nwallpaper: ~/a.png\n");
+    home.in_noctalia(&format!("wallpaper-set {}", picture("one.png")));
+    home.in_noctalia(&format!("wallpaper-set DP-3 {}", picture("two.png")));
+    let before = home.read(NOCTALIA);
+    let (code, text) = home.helios(&["set", "theme", "art"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(home.read(NOCTALIA).matches("/a.png").count(), 2);
+
+    // Something else in Noctalia's settings changed since, so the file can't just go back.
+    home.in_noctalia("theme-mode-set light");
+    let (code, text) = home.helios(&["undo"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(home.read(NOCTALIA), before);
+
+    // One screen changed by hand since: that picture stays.
+    home.helios(&["set", "theme", "art"]);
+    home.in_noctalia(&format!("wallpaper-set DP-3 {}", picture("z.png")));
+    let (code, text) = home.helios(&["undo"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(home.read(NOCTALIA).contains("/z.png"), "{text}");
 }
 
 /// The names of the settings in what `helios find` printed.

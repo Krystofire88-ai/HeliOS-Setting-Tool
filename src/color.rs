@@ -5,6 +5,9 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color(pub u8, pub u8, pub u8);
 
+pub const WHITE: Color = Color(255, 255, 255);
+pub const BLACK: Color = Color(0, 0, 0);
+
 impl Color {
     /// Reads `#rgb` or `#rrggbb`. Anything else is `None`.
     pub fn parse(text: &str) -> Option<Color> {
@@ -66,6 +69,39 @@ impl Color {
         }
     }
 
+    /// `part` 0 is this color, 1 the other one.
+    pub fn mix(self, other: Color, part: f64) -> Color {
+        let one = |a: u8, b: u8| (a as f64 * (1.0 - part) + b as f64 * part).round() as u8;
+        Color(one(self.0, other.0), one(self.1, other.1), one(self.2, other.2))
+    }
+
+    /// How bright it looks: 0 is black, 1 is white. Green counts most, because eyes see it best.
+    pub fn brightness(self) -> f64 {
+        let part = |part: u8| {
+            let part = part as f64 / 255.0;
+            if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * part(self.0) + 0.7152 * part(self.1) + 0.0722 * part(self.2)
+    }
+
+    /// From 1, which can't be told apart, to 21, black on white. The web's rules ask for 4.5 for text.
+    pub fn contrast(self, other: Color) -> f64 {
+        let (a, b) = (self.brightness(), other.brightness());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// The text color that is easier to read on this one. If neither is good, white or black.
+    /// The toolkit chooses the same way, see `best_on` in its `src/theme.rs`.
+    pub fn best_text(self, one: Color, other: Color) -> Color {
+        let best = if self.contrast(one) >= self.contrast(other) { one } else { other };
+        match self.contrast(best) >= 4.5 {
+            true => best,
+            // The formula rates white too low on strong colors such as red.
+            false if self.contrast(WHITE) >= 4.0 => WHITE,
+            false => BLACK,
+        }
+    }
+
     /// 0 is red, 120 green, 240 blue. `None` for colors that look gray.
     fn hue(self) -> Option<i32> {
         let (r, g, b) = (self.0 as i32, self.1 as i32, self.2 as i32);
@@ -105,6 +141,19 @@ mod tests {
     fn refuses_what_is_no_color() {
         for text in ["F00D2B", "#AA010", "#ggg", "#", "", "#f00d2b80", "#é1"] {
             assert_eq!(Color::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn text_on_a_color_can_be_read() {
+        let c = |text| Color::parse(text).unwrap();
+        assert_eq!(WHITE.contrast(BLACK).round(), 21.0);
+        // Neither of my_red's own colors is good enough on its accent.
+        assert_eq!(c("#f00d2b").best_text(c("#040d12"), c("#cccddd")), WHITE);
+        assert_eq!(c("#cba6f7").best_text(c("#1e1e2e"), c("#cdd6f4")), c("#1e1e2e"));
+        assert_eq!(c("#8839ef").best_text(c("#eff1f5"), c("#4c4f69")), c("#eff1f5"));
+        for text in ["#808080", "#777777", "#00ff00", "#ff00ff"] {
+            assert!(c(text).contrast(c(text).best_text(c(text), c(text))) >= 4.0, "{text}");
         }
     }
 

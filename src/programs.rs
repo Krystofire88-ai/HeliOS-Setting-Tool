@@ -27,7 +27,7 @@ pub enum Kind {
     },
     /// Another program writes this file. We only look whether it followed.
     Follower {
-        spot: Spot,
+        place: Place,
         /// A file to write again unchanged, for apps that only notice when this one is new.
         nudge: Option<PathBuf>,
     },
@@ -37,6 +37,14 @@ pub enum Kind {
         part: Part,
         /// GNOME's word for our value.
         translate: fn(&str) -> String,
+    },
+    /// Something Noctalia is told to do. It writes that into `file`, its own settings.
+    Noctalia {
+        file: PathBuf,
+        now: fn(&Path) -> Result<String>,
+        set: fn(&str) -> Result<()>,
+        /// `None` if the theme says nothing about it, so it is left alone.
+        wanted: Option<Result<String>>,
     },
     /// It reads our settings file itself, so writing that file is all it takes.
     ReadsSettings { file: PathBuf, now: fn(&Path) -> Result<String> },
@@ -55,7 +63,22 @@ pub enum Place {
     Spot(Spot),
     /// The lines in niri's file that start programs.
     Startup(PathBuf),
+    /// Several colors in one file. As a value they are `name #aabbcc`, with tabs between them.
+    Colors(PathBuf, Vec<ThemeColor>),
+    /// A whole file of our own, and what must stand in it. It may not exist yet.
+    Ours(PathBuf, String),
 }
+
+/// One color of a theme, and where a program keeps it.
+pub struct ThemeColor {
+    pub name: &'static str,
+    pub spot: Spot,
+    pub color: Color,
+}
+
+/// The two values of `Place::Ours`, whose real content is too long to show.
+const OURS: &str = "the colors of your theme";
+const NOT_OURS: &str = "other colors";
 
 pub enum Shape {
     /// The first `#abc` or `#aabbcc` after the last step.
@@ -83,7 +106,7 @@ impl Place {
     pub fn path(&self) -> &Path {
         match self {
             Place::Spot(spot) => &spot.path,
-            Place::Startup(path) => path,
+            Place::Startup(path) | Place::Colors(path, _) | Place::Ours(path, _) => path,
         }
     }
 
@@ -92,6 +115,42 @@ impl Place {
         match self {
             Place::Spot(spot) => Ok(text[spot.find(text)?].to_string()),
             Place::Startup(path) => startup::read(text, path),
+            Place::Colors(_, colors) => {
+                let all: Result<Vec<_>> = colors
+                    .iter()
+                    .map(|c| Ok(format!("{} {}", c.name, &text[c.spot.find(text)?])))
+                    .collect();
+                Ok(all?.join("\t"))
+            }
+            Place::Ours(_, ours) => Ok(if text == ours { OURS } else { NOT_OURS }.into()),
+        }
+    }
+
+    /// The value in the one way helios writes it, so that `#F00` and `#ff0000` are equal.
+    fn value(&self, text: &str) -> Result<String> {
+        match self {
+            Place::Spot(spot) => spot.value(text),
+            Place::Colors(_, colors) => {
+                let all: Result<Vec<_>> = colors
+                    .iter()
+                    .map(|c| Ok(format!("{} {}", c.name, c.spot.value(text)?)))
+                    .collect();
+                Ok(all?.join("\t"))
+            }
+            Place::Startup(_) | Place::Ours(..) => self.get(text),
+        }
+    }
+
+    /// What must stand there for the theme in the settings file. `None` if the setting's value is it.
+    fn wanted(&self) -> Option<String> {
+        match self {
+            Place::Spot(_) | Place::Startup(_) => None,
+            Place::Colors(_, colors) => {
+                let all: Vec<_> =
+                    colors.iter().map(|c| format!("{} {}", c.name, c.color)).collect();
+                Some(all.join("\t"))
+            }
+            Place::Ours(..) => Some(OURS.into()),
         }
     }
 
@@ -103,6 +162,15 @@ impl Place {
                 Ok(format!("{}{value}{}", &text[..at.start], &text[at.end..]))
             }
             Place::Startup(_) => Ok(startup::write(text, value)),
+            Place::Colors(_, colors) => {
+                let mut text = text.to_string();
+                for (color, new) in colors.iter().zip(value.split('\t')) {
+                    let at = color.spot.find(&text)?;
+                    text.replace_range(at, new.rsplit(' ').next().unwrap_or(new));
+                }
+                Ok(text)
+            }
+            Place::Ours(_, ours) => Ok(ours.clone()),
         }
     }
 }
@@ -150,7 +218,6 @@ impl Spot {
         ))
     }
 
-    /// The value in the one way helios writes it, so that `#F00` and `#ff0000` are equal.
     fn value(&self, text: &str) -> Result<String> {
         let found = &text[self.find(text)?];
         if let Shape::Text = self.shape {
@@ -192,17 +259,17 @@ impl Program {
     /// What the program has now, as text.
     pub fn current(&self) -> Result<String> {
         match &self.kind {
+            Kind::File { place: Place::Ours(path, _), .. } if !path.exists() => Ok(NOT_OURS.into()),
             Kind::File { place, add, .. } => {
                 let text = files::read(place.path())?;
                 if !add.is_empty() && place.get(&text).is_err() {
                     return Ok(NONE_YET.into());
                 }
-                match place {
-                    Place::Spot(spot) => spot.value(&text),
-                    Place::Startup(_) => place.get(&text),
-                }
+                place.value(&text)
             }
-            Kind::Follower { spot, .. } => spot.value(&files::read(&spot.path)?),
+            Kind::Follower { place, .. } => place.value(&files::read(place.path())?),
+            Kind::Noctalia { wanted: Some(Err(problem)), .. } => Err(problem.clone()),
+            Kind::Noctalia { file, now, .. } => now(file),
             Kind::Gnome { key, part, .. } => {
                 let all = gnome(key)?;
                 Ok(match (part, name_and_size(&all)) {
@@ -218,17 +285,27 @@ impl Program {
 
     /// What the program should have for this value.
     pub fn wanted(&self, value: &str) -> String {
-        match self.kind {
+        match &self.kind {
             Kind::Gnome { translate, .. } => translate(value),
+            Kind::File { place, .. } | Kind::Follower { place, .. } => {
+                place.wanted().unwrap_or(value.into())
+            }
+            Kind::Noctalia { wanted: Some(Ok(wanted)), .. } => wanted.clone(),
             _ => value.to_string(),
         }
     }
 
-    /// False if the program isn't on this computer.
+    /// Whether this is a file only helios writes, so nobody else's choice is lost in it.
+    pub fn is_ours(&self) -> bool {
+        matches!(self.kind, Kind::File { place: Place::Ours(..), .. })
+    }
+
+    /// False if the program isn't on this computer, or the theme leaves it alone.
     pub fn exists(&self) -> bool {
         match &self.kind {
-            Kind::File { place, .. } => place.path().exists(),
-            Kind::Follower { spot, .. } => spot.path.exists(),
+            Kind::File { place: Place::Ours(..), .. } => true,
+            Kind::File { place, .. } | Kind::Follower { place, .. } => place.path().exists(),
+            Kind::Noctalia { wanted, .. } => wanted.is_some(),
             Kind::Gnome { key, .. } => gnome(key).is_ok(),
             Kind::ReadsSettings { file, .. } => file.exists(),
             Kind::Blocked(_) => true,
