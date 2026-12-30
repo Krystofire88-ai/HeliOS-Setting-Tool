@@ -220,7 +220,7 @@ pub fn with(text: &str, setting: &'static Setting, value: &str) -> String {
 }
 
 /// `//` starts a comment at the start of a line or after a space, so `https://` stays whole.
-fn without_comment(line: &str) -> &str {
+pub fn without_comment(line: &str) -> &str {
     let mut before = ' ';
     for (i, c) in line.char_indices() {
         if line[i..].starts_with("//") && before.is_whitespace() {

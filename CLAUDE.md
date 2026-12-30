@@ -22,6 +22,7 @@ Next: the workspace of a startup app, which the settings file has no way to writ
 ## Must always hold
 - Before changing a file it didn't write, it keeps a copy. Undo brings back exactly those bytes.
 - It changes only its own lines and leaves everything else in a file alone.
+- A new theme also sets `accent`, in the same change, so one undo takes back both. An accent written in the same save wins.
 - One bad line is skipped, the rest still applies.
 - If one program fails, the others still change, and the message names the one that didn't.
 - `find` writes nothing, not even the first settings file.

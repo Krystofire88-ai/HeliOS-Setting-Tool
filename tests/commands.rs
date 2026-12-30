@@ -361,6 +361,56 @@ fn the_theme_is_a_line_that_helios_apps_read_and_undo_removes_it() {
 }
 
 #[test]
+fn a_theme_brings_its_accent_to_every_program_and_one_undo_takes_both_back() {
+    let home = Home::new("theme-accent");
+    home.write("Settings/themes/mocha", "[THEME]\naccent: #CBA6F7 // mauve\n");
+    home.write(
+        "Settings/themes/child",
+        "[THEME]\ninherit: system/mocha\n[PARTS]\nbutton {\naccent: #111111\n}\n",
+    );
+    home.write(
+        "Settings/themes/named",
+        "[VARIABLES]\nsky: #89dceb\n[THEME]\nlink: $sky\naccent: $link\n",
+    );
+    home.write("Settings/themes/circle", "[THEME]\ninherit: system/circle\n");
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+
+    let (code, text) = home.helios(&["set", "theme", "mocha"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("accent: #f00d2b -> #cba6f7"), "{text}");
+    assert!(home.read(".config/niri/config.kdl").contains("active-color \"#cba6f7\""));
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#cba6f7");
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.everything(), before);
+
+    // From the theme it inherits, through names, and choosing the same theme again.
+    home.helios(&["set", "theme", "child"]);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#cba6f7");
+    home.helios(&["set", "accent", "#3a8be0"]);
+    home.helios(&["set", "theme", "child"]);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#cba6f7");
+    home.helios(&["set", "theme", "named"]);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#89dceb");
+    // Without an accent of its own, yours stays.
+    assert_eq!(home.helios(&["set", "theme", "circle"]).0, 0);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#89dceb");
+
+    // The same when you edit the file, but an accent from the same save wins.
+    let file = home.read("Settings/system");
+    home.write("Settings/system", &file.replace("circle", "mocha"));
+    assert_eq!(home.helios(&["apply"]).0, 0);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#cba6f7");
+    let file = home.read("Settings/system");
+    home.write("Settings/system", &file.replace("mocha", "named").replace("#cba6f7", "#3a8be0"));
+    assert_eq!(home.helios(&["apply"]).0, 0);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#3a8be0");
+    // Applying again changes nothing.
+    assert_eq!(home.helios(&["apply"]).0, 0);
+    assert_eq!(home.helios(&["get", "accent"]).1.trim(), "#3a8be0");
+}
+
+#[test]
 fn the_cursor_reaches_gnome_and_niri_and_undo_restores_every_byte() {
     let home = Home::new("cursor");
     home.helios(&["get", "accent"]);

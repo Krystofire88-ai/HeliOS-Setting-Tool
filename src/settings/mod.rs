@@ -11,6 +11,7 @@ pub mod startup;
 mod theme;
 
 pub use accent::{ACCENT, not_set_up};
+pub use theme::{THEME, accent_of};
 
 use crate::problem::Result;
 use crate::programs::Program;
@@ -37,7 +38,7 @@ pub const ALL: [&Setting; 7] = [
     &cursor::CURSOR,
     &file_picker::FILE_PICKER,
     &startup::STARTUP,
-    &theme::THEME,
+    &THEME,
 ];
 
 impl Setting {

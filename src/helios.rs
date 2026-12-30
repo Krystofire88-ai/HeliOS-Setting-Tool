@@ -4,7 +4,7 @@ use crate::files;
 use crate::history::{self, Change, Step};
 use crate::problem::{Result, problem};
 use crate::programs::{self, Kind, Program};
-use crate::settings::{ACCENT, ALL, Setting, not_set_up};
+use crate::settings::{ACCENT, ALL, Setting, THEME, accent_of, not_set_up};
 use crate::system_file::{self, SystemFile};
 use std::fs::{self, File};
 use std::io::{IsTerminal, Write};
@@ -146,15 +146,27 @@ impl Helios {
     pub fn set(&self, setting: &'static Setting, value: &str) -> Result<bool> {
         let _lock = self.lock()?;
         let before = files::read(&self.file)?;
-        let step = Step { setting, old: self.applied(setting)?, new: value.into() };
-        self.change(vec![step], "helios set", &before, &system_file::with(&before, setting, value))
+        let mut after = system_file::with(&before, setting, value);
+        let mut steps = vec![Step { setting, old: self.applied(setting)?, new: value.into() }];
+        if setting.name == THEME.name {
+            after = self.with_its_accent(value, &mut steps, after)?;
+        }
+        self.change(steps, "helios set", &before, &after)
+    }
+
+    /// A theme brings its accent along, for all programs. Gives back the settings file with it.
+    fn with_its_accent(&self, theme: &str, steps: &mut Vec<Step>, file: String) -> Result<String> {
+        let Some(accent) = accent_of(theme, &self.home) else { return Ok(file) };
+        steps.retain(|s| s.setting.name != ACCENT.name);
+        steps.push(Step { setting: &ACCENT, old: self.applied(&ACCENT)?, new: accent.clone() });
+        Ok(system_file::with(&file, &ACCENT, &accent))
     }
 
     /// Brings the programs in line with the settings file, after you edited it.
     /// `only_new` leaves out the settings that didn't change since the last time.
     pub fn apply(&self, only_new: bool) -> Result<bool> {
         let _lock = self.lock()?;
-        let now = files::read(&self.file)?;
+        let mut now = files::read(&self.file)?;
         let file = self.wanted()?;
         // A skipped line means its setting wasn't applied.
         let mut complete = file.problems.is_empty();
@@ -172,8 +184,15 @@ impl Helios {
         if steps.is_empty() {
             return Ok(complete);
         }
-        let last = fs::read_to_string(self.state.join("settings.last"));
-        Ok(self.change(steps, "the settings file", &last.unwrap_or(now.clone()), &now)? && complete)
+        let last = fs::read_to_string(self.state.join("settings.last")).unwrap_or(now.clone());
+        // Another theme brings its accent, unless you wrote a new accent in the same save.
+        let is_new = |setting: &Setting| {
+            steps.iter().find(|s| s.setting.name == setting.name && s.old != s.new)
+        };
+        if let (Some(theme), None) = (is_new(&THEME).map(|s| s.new.clone()), is_new(&ACCENT)) {
+            now = self.with_its_accent(&theme, &mut steps, now)?;
+        }
+        Ok(self.change(steps, "the settings file", &last, &now)? && complete)
     }
 
     /// Gives back whether every program followed.
