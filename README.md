@@ -70,6 +70,7 @@ One save is one change, and one `helios undo` takes it back. A line with a mista
 ## Install
 
     cargo install --path .
+    mkdir -p ~/.config/fish/completions; cp extras/helios.fish ~/.config/fish/completions/   # so Tab and the launcher know its words
 
 To have the file applied whenever you save it, add this to `~/.config/niri/config.kdl`:
 
