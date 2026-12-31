@@ -945,6 +945,11 @@ fn a_failed_write_does_not_look_like_your_own_choice_later() {
     let home = home_with_themes("kitty_locked");
     let kitty = home.0.join(".config/kitty");
     fs::set_permissions(&kitty, fs::Permissions::from_mode(0o555)).unwrap();
+    // The administrator may write everywhere, as in some containers. Then no write fails, and there is nothing to test.
+    if fs::write(kitty.join("probe"), "").is_ok() {
+        fs::set_permissions(&kitty, fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
     let (code, text) = home.helios(&["set", "theme", "mocha"]);
     fs::set_permissions(&kitty, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(code == 2 && text.contains("FAILED       kitty"), "{text}");
