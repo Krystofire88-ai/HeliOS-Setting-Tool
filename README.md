@@ -48,9 +48,17 @@ words you get the settings that fit the most of them, so `helios find the text i
 
     [STARTUP]
     noctalia
-    kitty
+    workspace 1 { kitty, zen-browser }
+    workspace 2 { amp }
 
 A setting without a line isn't touched. `[STARTUP]` replaces all startup lines in niri's file, so list every program.
+Apps in `workspace 1 { ... }` stand there from left to right in this order, no matter which one opens first. They all start
+at once, and `helios` moves each window into place when it appears. During these first seconds the focus can jump briefly.
+It stops after the last window, or after a minute. Each time one of them opens, all of
+them are sorted again, so move windows around only after the last one is there. If one program is listed twice, the window
+that opens first gets the first place. Small floating windows, like Steam's updater, don't count.
+niri has no empty workspaces in between, so without a window on 1, the apps of 2 stand on the first one.
+`helios check` names the apps that aren't installed.
 One save is one change, and one `helios undo` takes it back. A line with a mistake is explained and skipped. The others still count.
 
 ### Themes

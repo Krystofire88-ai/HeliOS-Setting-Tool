@@ -10,6 +10,7 @@ mod programs;
 mod settings;
 mod system_file;
 mod theme_file;
+mod workspaces;
 
 use helios::Helios;
 use problem::{Problem, Result, problem};
@@ -36,7 +37,8 @@ helios: change a setting once, and every program follows
   cursor       the theme of the mouse cursor
   theme        the colors of everything, and the wallpaper if the theme has one. The files in ~/Settings/themes
   file_picker  which window opens when an app asks for a file
-  startup      what starts when you log in. Only in the file, one line for each
+  startup      what starts when you log in. Only in the file, one line for each,
+               or for a workspace: workspace 1 { kitty, zen-browser }
 
   --yes   also change programs that have an unexpected value, without asking
 
@@ -109,6 +111,8 @@ fn run(words: &[&str], yes: bool) -> Result<bool> {
         ["check"] => open()?.check(),
         ["apply"] => open()?.apply(false),
         ["watch"] => watch(&open()?),
+        // Only niri runs this, with the lines from its own file.
+        ["startup", entries @ ..] => workspaces::start(entries),
         _ => Err(problem(
             format!("there is no command `{}`", words[0]),
             format!("helios {}", words.join(" ")),

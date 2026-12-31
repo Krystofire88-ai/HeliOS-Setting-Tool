@@ -102,14 +102,19 @@ fn scan(text: &str, place: &str) -> SystemFile {
 
         if let Some(list) = ALL.iter().find(|s| s.is_list() && s.section == section) {
             let from = line_start + line.find(code).unwrap();
+            let entry = code.replace('\t', " "); // a tab separates the entries
+            let good = |value: &str| (list.check)(value, Path::new("")).is_ok();
             match out.found.iter_mut().find(|f| f.setting.name == list.name) {
                 Some(found) => {
-                    found.value = format!("{}\t{code}", found.value);
+                    if good(&found.value) && !good(&entry) {
+                        found.place = here; // the first mistake, not the first line
+                    }
+                    found.value = format!("{}\t{entry}", found.value);
                     found.at.end = from + code.len();
                 }
                 None => out.found.push(Found {
                     setting: list,
-                    value: code.into(),
+                    value: entry,
                     at: from..from + code.len(),
                     variable: None,
                     place: here,

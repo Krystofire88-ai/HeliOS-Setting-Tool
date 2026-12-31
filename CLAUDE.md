@@ -2,7 +2,7 @@
 
 `helios`: change a setting once, and every program follows, with undo. Runs on CachyOS and niri.
 Spec: `../specs/10-settings-tool.md`. All settings of section 5 are built, `theme` for the whole desktop too. So are all commands of section 4.
-Next: the workspace of a startup app, which the settings file has no way to write yet. Then what section 8 calls "Later".
+Next: what section 8 calls "Later".
 
 ## Commands
 - Build: `.claude/bin/q cargo build --release`
@@ -17,6 +17,7 @@ Next: the workspace of a startup app, which the settings file has no way to writ
 - `src/settings/`: one file for each setting, with the programs that follow. New settings and programs go here
 - `src/theme_file.rs`: a theme's colors and wallpaper, and what it leaves out, worked out like in the toolkit
 - `src/programs.rs`: how a program's value is read and written
+- `src/workspaces.rs`: `helios startup`, which niri runs at login to put the apps on their workspaces
 - `src/system_file.rs`: the settings file. `src/history.rs`: copies for undo
 - `tests/commands.rs`: runs the real program in a throwaway home folder
 

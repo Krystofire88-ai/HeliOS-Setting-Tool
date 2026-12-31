@@ -4,7 +4,7 @@ use crate::files;
 use crate::history::{self, Change, Step};
 use crate::problem::{Result, problem};
 use crate::programs::{self, Kind, Place, Program};
-use crate::settings::{ACCENT, ALL, PALETTE, Setting, THEME, not_set_up};
+use crate::settings::{ACCENT, ALL, PALETTE, Setting, THEME, not_set_up, startup};
 use crate::system_file::{self, SystemFile};
 use crate::theme_file::Theme;
 use std::fs::{self, File};
@@ -421,15 +421,23 @@ impl Helios {
     pub fn check(&self) -> Result<bool> {
         let file = self.wanted()?;
         let mut complete = true;
+        let mut installed = true;
         for found in file.found {
             println!("{}: {}", found.setting.name, found.value.replace('\t', ", "));
             complete &= self.follows(found.setting, &found.value);
+            if found.setting.is_list() {
+                let missing = startup::not_installed(&found.value);
+                if !missing.is_empty() {
+                    println!("  not installed  {}", missing.join(", "));
+                    installed = false;
+                }
+            }
         }
         if !complete {
             println!("\nBring them in line with:  helios apply");
         }
         // A skipped line means its setting wasn't checked at all.
-        Ok(complete && file.problems.is_empty())
+        Ok(complete && installed && file.problems.is_empty())
     }
 
     fn follows(&self, setting: &Setting, value: &str) -> bool {

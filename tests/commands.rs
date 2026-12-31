@@ -538,12 +538,105 @@ fn one_save_changes_several_settings_and_one_undo_takes_them_back() {
         ),
         "{niri}"
     );
+    assert!(home.helios(&["check"]).1.contains("  not installed  kitty, game, helios\n"));
+    for program in ["kitty", "game", "helios"] {
+        home.program(program, "");
+    }
     assert_eq!(home.helios(&["check"]).0, 0);
     assert_eq!(home.helios(&["get", "startup"]).1, "kitty\ngame -silent run://1\nhelios watch\n");
     assert!(home.helios(&["why", "cursor"]).1.contains("before it was old-cursor"));
 
     assert_eq!(home.helios(&["undo"]).0, 0);
     assert_eq!(home.everything(), before);
+}
+
+#[test]
+fn startup_apps_get_a_workspace_and_undo_restores_every_byte() {
+    let home = Home::new("workspaces");
+    home.write(".config/niri/config.kdl", &(NIRI.to_string() + STARTUP));
+    home.helios(&["get", "accent"]);
+    let before = home.everything();
+    let file = "[LOOK]\naccent: #f00d2b\n[STARTUP]\nworkspace 2 {amp}\nbar\nworkspace 1 { kitty, game -x \"a b\" }\n";
+    home.write("Settings/system", file);
+    let (code, text) = home.helios(&["apply"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(home.read("Settings/system"), file);
+    let lines = "// my programs\nspawn-at-startup \"bar\"\nspawn-at-startup \"helios\" \"startup\" \
+                 \"workspace 2 { amp }\" \"workspace 1 { kitty, game -x \\\"a b\\\" }\"\n";
+    assert_eq!(home.read(".config/niri/config.kdl"), NIRI.to_string() + lines);
+
+    for program in ["bar", "amp", "game"] {
+        home.program(program, "");
+    }
+    let (code, text) = home.helios(&["check"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("  follows      niri") && text.contains("  not installed  kitty\n"));
+    assert!(!text.contains("helios apply"), "{text}");
+
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.everything(), before);
+}
+
+#[test]
+fn check_raises_no_false_alarm_about_startup() {
+    let home = Home::new("startup_check");
+    home.program("kitty", "");
+    let line = "spawn-at-startup \"helios\" \"startup\" \"workspace 1 {kitty}\"\n";
+    let niri = NIRI.to_string() + line + "spawn-sh-at-startup \"cd /tmp && exec kitty\"\n";
+    home.write(".config/niri/config.kdl", &niri);
+    home.write("Settings/system", "[STARTUP]\nworkspace\t1 { kitty }\ncd /tmp && exec kitty\n");
+    let (code, text) = home.helios(&["check"]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+fn a_workspace_line_with_a_mistake_changes_nothing_at_startup() {
+    let home = Home::new("workspace_mistake");
+    let niri = NIRI.to_string() + STARTUP;
+    home.write(".config/niri/config.kdl", &niri);
+    for line in
+        ["workspace 1 kitty", "workspace one { kitty }", "workspace 0 { a }", "workspace 1 { }"]
+    {
+        home.write(
+            "Settings/system",
+            &format!("[LOOK]\naccent: #f00d2b\n[STARTUP]\nbar\n{line}\n"),
+        );
+        let (code, text) = home.helios(&["apply"]);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.contains(&format!("`{line}`")), "{text}");
+        assert!(text.contains("system, line 5"), "{text}");
+        assert_eq!(home.read(".config/niri/config.kdl"), niri);
+    }
+}
+
+#[test]
+fn startup_starts_the_apps_and_stops_after_the_last_window() {
+    let home = Home::new("startup");
+    home.write(
+        "opened",
+        r#"[{"id":1,"title":"{\"id\":9,\"app_id\":\"kitty\"","app_id":"org.amp.Amp","pid":1,"workspace_id":7,"is_focused":false,"is_floating":false,"layout":{"pos_in_scrolling_layout":[1,1]}},{"id":2,"title":"x","app_id":"kitty","pid":1,"workspace_id":7,"is_focused":true,"is_floating":false,"layout":{"pos_in_scrolling_layout":[2,1]}}]"#,
+    );
+    // The stand-in for niri: amp's window is there as soon as kitty was started, on the wrong side.
+    home.program(
+        "niri",
+        r#"echo "$*" >> $HOME/niri.log
+case "$*" in
+    *workspaces) echo '[{"id":7,"idx":1,"name":null}]';;
+    *windows) cat $HOME/windows 2>/dev/null || echo '[]';;
+    *kitty) cat $HOME/opened > $HOME/windows;;
+esac"#,
+    );
+    let start = Instant::now();
+    let (code, text) = home.helios(&["startup", "workspace 1 { amp -x, kitty }"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let actions = |home: &Home| {
+        let log = home.read("niri.log");
+        log.lines().filter(|l| l.contains("action")).map(str::to_string).collect::<Vec<_>>()
+    };
+    // Both are where they belong, so they are only started.
+    let started = ["msg action spawn-sh -- amp -x", "msg action spawn-sh -- kitty"];
+    assert_eq!(actions(&home), started);
 }
 
 #[test]

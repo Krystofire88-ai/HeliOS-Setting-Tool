@@ -137,7 +137,8 @@ impl Place {
                     .collect();
                 Ok(all?.join("\t"))
             }
-            Place::Startup(_) | Place::Ours(..) => self.get(text),
+            Place::Startup(path) => (startup::STARTUP.check)(&self.get(text)?, path),
+            Place::Ours(..) => self.get(text),
         }
     }
 
