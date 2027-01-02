@@ -380,7 +380,7 @@ fn the_first_file_holds_what_you_have_now() {
     assert_eq!(
         values,
         "[LOOK]\naccent: #f00d2b\nfont: \"Old Font\"\nfont_size: 11\ncursor: old-cursor\n\n\
-         [DEFAULTS]\nfile_picker: gtk\n\n[STARTUP]\nbar\ngame -silent run://1\n"
+         [SOUND]\nsounds: on\nsound_volume: 50\n\n[DEFAULTS]\nfile_picker: gtk\n\n[STARTUP]\nbar\ngame -silent run://1\n"
     );
 }
 
@@ -1156,4 +1156,93 @@ fn the_first_start_without_a_person_says_what_it_took() {
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("2  #00ff00  niri") && text.contains("took #f00d2b"), "{text}");
     assert!(home.read("Settings/system").contains("accent: #f00d2b\n"));
+}
+
+const KITTY_CONF: &str = ".config/kitty/kitty.conf";
+
+fn home_with_sounds(name: &str) -> Home {
+    let home = Home::new(name);
+    home.write(KITTY_CONF, "shell nu\n#bell_path none\n");
+    home.program("ffmpeg", "for file; do :; done; echo \"$*\" > \"$file\"");
+    home.helios(&["get", "accent"]);
+    home
+}
+
+#[test]
+fn sounds_reach_noctalia_and_kitty_and_undo_restores_every_byte() {
+    let home = home_with_sounds("sounds");
+    let before = (home.everything(), home.read(KITTY_CONF));
+
+    let (code, text) = home.helios(&["set", "sound_volume", "30"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(home.read(KITTY_CONF).contains("\nbell_path helios-bell-30.wav\n"));
+    assert!(home.read(".config/kitty/helios-bell-30.wav").contains("volume=30/100*0.63"));
+    assert!(home.read(NOCTALIA).ends_with("\n[audio]\nsound_volume = 0.3\n"));
+
+    // The second setting goes into the same section.
+    let (code, text) = home.helios(&["set", "sounds", "off"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        home.read(NOCTALIA).ends_with("\n[audio]\nenable_sounds = false\nsound_volume = 0.3\n")
+    );
+    assert!(home.read(KITTY_CONF).contains("\nenable_audio_bell no\n"));
+    assert_eq!(home.read("noctalia"), home.read(NOCTALIA), "the running Noctalia has it");
+    let (_, text) = home.helios(&["check"]);
+    assert_eq!(text.matches("follows      kitty (the bell)").count(), 2, "{text}");
+
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!(home.helios(&["undo"]).0, 0);
+    assert_eq!((home.everything(), home.read(KITTY_CONF)), before);
+    for (setting, wrong) in [("sounds", "loud"), ("sound_volume", "101"), ("sound_volume", "0.5")] {
+        assert_eq!(home.helios(&["set", setting, wrong]).0, 1, "{wrong}");
+    }
+}
+
+#[test]
+fn a_bell_you_chose_by_hand_stays() {
+    let home = home_with_sounds("own_bell");
+    home.write(KITTY_CONF, "bell_path /my/own.wav\n");
+    let (code, text) = home.helios(&["set", "sound_volume", "30"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("left alone   kitty: has /my/own.wav"), "{text}");
+    assert_eq!(home.read(KITTY_CONF), "bell_path /my/own.wav\n");
+}
+
+#[test]
+fn without_ffmpeg_the_bell_stays_and_noctalia_still_changes() {
+    let home = home_with_sounds("no_ffmpeg");
+    fs::remove_file(home.0.join("bin/ffmpeg")).unwrap();
+    let before = home.read(KITTY_CONF);
+    let (code, text) = home.helios(&["set", "sound_volume", "30"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("FAILED       kitty") && text.contains("pacman -S ffmpeg"), "{text}");
+    assert_eq!(home.read(KITTY_CONF), before);
+    assert!(home.read(NOCTALIA).contains("sound_volume = 0.3"));
+}
+
+#[test]
+fn undoing_sounds_works_after_noctalia_rewrote_its_file() {
+    let home = home_with_sounds("sounds_rewritten");
+    home.helios(&["set", "sound_volume", "30"]);
+    let rewritten =
+        format!("[audio]\nsound_volume = 0.3\n{}", NOCTALIA_TEXT.replace("dark", "light"));
+    home.write(NOCTALIA, &rewritten);
+    let (code, text) = home.helios(&["undo"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(home.read(NOCTALIA), rewritten.replace("sound_volume = 0.3\n", ""));
+}
+
+#[test]
+fn a_reader_that_stops_early_does_not_crash_it() {
+    let home = Home::new("broken_pipe");
+    home.write("Settings/system", "[LOOK]\naccent: #f00d2b\nfont_size: huge\n");
+    for words in [&["check"][..], &["help"], &["set", "accent", "#3a8be0"]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut c = home.command(words);
+        let code = c.stdout(writer.try_clone().unwrap()).stderr(writer).status().unwrap().code();
+        assert_ne!(code, Some(101), "{words:?} crashed");
+    }
+    // The change is complete although nobody read about it.
+    assert!(home.read(".config/niri/config.kdl").contains("#3a8be0"));
 }

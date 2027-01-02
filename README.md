@@ -7,6 +7,7 @@ Change a setting once, and every program follows. It runs on CachyOS with niri a
 | `accent` | Noctalia, GTK, Qt, niri, kitty's cursor, anyrun, GNOME, OBS, Zen |
 | `font`, `font_size` | GTK apps. The font also in Noctalia, if it isn't one you chose there yourself |
 | `cursor` | GTK apps, niri, and apps started from then on |
+| `sounds`, `sound_volume` | Noctalia's sounds, and kitty's bell. `on` or `off`, and 0 to 100. Apps such as a browser or a game keep their own volume |
 | `theme` | HeliOS apps, Noctalia, kitty, anyrun, GTK and Qt get its colors, and Noctalia its wallpaper. The themes are the files in `~/Settings/themes`. The theme's accent becomes your `accent`, so all programs above follow it too. Set another `accent` afterwards if you like |
 | `file_picker` | apps that ask the system for a file |
 | `startup` | niri, from the next login |
@@ -60,6 +61,15 @@ that opens first gets the first place. Small floating windows, like Steam's upda
 niri has no empty workspaces in between, so without a window on 1, the apps of 2 stand on the first one.
 `helios check` names the apps that aren't installed.
 One save is one change, and one `helios undo` takes it back. A line with a mistake is explained and skipped. The others still count.
+
+### Sounds
+
+    $ helios set sounds off
+    $ helios set sound_volume 30
+
+kitty can't change how loud its bell is, only which file it plays. So `helios` makes a quieter copy of the system's bell
+with `ffmpeg`, `helios-bell-30.wav` beside `kitty.conf`. At the same number it is about as loud as a notification. A
+bell you chose yourself stays. Undo leaves these small copies there. You can remove those that `kitty.conf` doesn't name.
 
 ### Themes
 

@@ -7,6 +7,7 @@ mod accent;
 mod cursor;
 mod file_picker;
 mod font;
+pub mod sound;
 pub mod startup;
 mod theme;
 
@@ -31,11 +32,13 @@ pub struct Setting {
     pub programs: fn(&Path) -> Vec<Program>,
 }
 
-pub const ALL: [&Setting; 7] = [
+pub const ALL: [&Setting; 9] = [
     &ACCENT,
     &font::FONT,
     &font::FONT_SIZE,
     &cursor::CURSOR,
+    &sound::SOUNDS,
+    &sound::SOUND_VOLUME,
     &file_picker::FILE_PICKER,
     &startup::STARTUP,
     &THEME,

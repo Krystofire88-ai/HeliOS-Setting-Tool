@@ -85,6 +85,13 @@ pub enum Shape {
     Color,
     /// What stands between quotes, or the rest of the line. A `=` or `:` before it is skipped.
     Text,
+    /// Like `Text`, but the program has other words for our values, such as `yes` for `on`.
+    Other {
+        read: fn(&str) -> String,
+        write: fn(&str) -> String,
+        /// What the program does while it has no line for it, if that is one of our values.
+        unset: Option<&'static str>,
+    },
 }
 
 /// Where a value stands: go down the lines until every step was found in order.
@@ -110,10 +117,10 @@ impl Place {
         }
     }
 
-    /// The value exactly as it is written.
+    /// The value as it is written, but always in our words.
     pub fn get(&self, text: &str) -> Result<String> {
         match self {
-            Place::Spot(spot) => Ok(text[spot.find(text)?].to_string()),
+            Place::Spot(spot) => Ok(spot.shape.read(&text[spot.find(text)?])),
             Place::Startup(path) => startup::read(text, path),
             Place::Colors(_, colors) => {
                 let all: Result<Vec<_>> = colors
@@ -155,11 +162,52 @@ impl Place {
         }
     }
 
+    /// What the program does while nothing is written here, if we know it.
+    fn unset(&self) -> Option<&'static str> {
+        match self {
+            Place::Spot(Spot { shape: Shape::Other { unset, .. }, .. }) => *unset,
+            _ => None,
+        }
+    }
+
+    /// The same text with the lines of `add`, which bring the first value.
+    /// If its `[section]` is there already, they go into it: TOML allows each one only once.
+    pub fn add(&self, text: &str, add: &str, value: &str) -> String {
+        let value = match self {
+            Place::Spot(spot) => spot.shape.write(value),
+            _ => value.into(),
+        };
+        let add = add.replace("{value}", &value);
+        if let Some((section, lines)) = add.trim_start().split_once('\n')
+            && section.starts_with('[')
+        {
+            let mut end = 0;
+            for line in text.split_inclusive('\n') {
+                end += line.len();
+                if line.trim() == section {
+                    let gap = if line.ends_with('\n') { "" } else { "\n" };
+                    return format!("{}{gap}{lines}{}", &text[..end], &text[end..]);
+                }
+            }
+        }
+        format!("{text}{add}")
+    }
+
+    /// The same text without the line of this value.
+    pub fn remove(&self, text: &str) -> Result<String> {
+        let Place::Spot(spot) = self else { return Ok(text.into()) };
+        let at = spot.find(text)?;
+        let from = text[..at.start].rfind('\n').map_or(0, |i| i + 1);
+        let to = text[at.end..].find('\n').map_or(text.len(), |i| at.end + i + 1);
+        Ok(format!("{}{}", &text[..from], &text[to..]))
+    }
+
     /// The same text with another value. Everything else stays as it is.
     pub fn put(&self, text: &str, value: &str) -> Result<String> {
         match self {
             Place::Spot(spot) => {
                 let at = spot.find(text)?;
+                let value = spot.shape.write(value);
                 Ok(format!("{}{value}{}", &text[..at.start], &text[at.end..]))
             }
             Place::Startup(_) => Ok(startup::write(text, value)),
@@ -172,6 +220,22 @@ impl Place {
                 Ok(text)
             }
             Place::Ours(_, ours) => Ok(ours.clone()),
+        }
+    }
+}
+
+impl Shape {
+    fn read(&self, written: &str) -> String {
+        match self {
+            Shape::Other { read, .. } => read(written),
+            _ => written.into(),
+        }
+    }
+
+    fn write(&self, value: &str) -> String {
+        match self {
+            Shape::Other { write, .. } => write(value),
+            _ => value.into(),
         }
     }
 }
@@ -201,7 +265,7 @@ impl Spot {
                 steps.next();
             }
             if steps.peek().is_none() {
-                if let Shape::Text = self.shape {
+                if !matches!(self.shape, Shape::Color) {
                     let Some(found) = text_value(&line[at..]) else { break };
                     return Ok(line_start + at + found.start..line_start + at + found.end);
                 }
@@ -221,8 +285,8 @@ impl Spot {
 
     fn value(&self, text: &str) -> Result<String> {
         let found = &text[self.find(text)?];
-        if let Shape::Text = self.shape {
-            return Ok(found.to_string());
+        if !matches!(self.shape, Shape::Color) {
+            return Ok(self.shape.read(found));
         }
         Color::parse(found).map(|c| c.to_string()).ok_or_else(|| {
             problem(
@@ -264,7 +328,7 @@ impl Program {
             Kind::File { place, add, .. } => {
                 let text = files::read(place.path())?;
                 if !add.is_empty() && place.get(&text).is_err() {
-                    return Ok(NONE_YET.into());
+                    return Ok(place.unset().unwrap_or(NONE_YET).into());
                 }
                 place.value(&text)
             }

@@ -4,7 +4,7 @@ use crate::files;
 use crate::history::{self, Change, Step};
 use crate::problem::{Result, problem};
 use crate::programs::{self, Kind, Place, Program};
-use crate::settings::{ACCENT, ALL, PALETTE, Setting, THEME, not_set_up, startup};
+use crate::settings::{ACCENT, ALL, PALETTE, Setting, THEME, not_set_up, sound, startup};
 use crate::system_file::{self, SystemFile};
 use crate::theme_file::Theme;
 use std::fs::{self, File};
@@ -281,11 +281,14 @@ impl Helios {
                     true => String::new(),
                     false => files::read(place.path())?,
                 };
-                let after = if current == programs::NONE_YET {
-                    before.clone() + &add.replace("{value}", &wanted)
-                } else {
-                    place.put(&before, &wanted)?
+                let after = match !add.is_empty() && place.get(&before).is_err() {
+                    true => place.add(&before, add, &wanted),
+                    false => place.put(&before, &wanted)?,
                 };
+                // First its file, so that kitty is never told to play one that isn't there.
+                if step.setting.name == sound::SOUND_VOLUME.name && p.name == "kitty" {
+                    sound::make_bell(place.path(), &wanted)?;
+                }
                 change.keep(&name, "path", &place.path().display().to_string())?;
                 change.keep(&name, "before", &before)?;
                 change.keep(&name, "after", &after)?;
@@ -549,10 +552,12 @@ fn undo_one(p: &Program, before: &str, after: &str, (old, new): (&str, &str)) ->
                 if has != place.get(after)? {
                     return Ok(Outcome::Skipped(format!("was changed to {has} since, that stays")));
                 }
-                match after.strip_prefix(before) {
+                match (after.strip_prefix(before), place.get(before)) {
                     // We only added lines at the end, so only those go.
-                    Some(added) => now.replacen(added, "", 1),
-                    None => place.put(&now, &place.get(before)?)?,
+                    (Some(added), _) if now.contains(added) => now.replacen(added, "", 1),
+                    (_, Ok(old)) => place.put(&now, &old)?,
+                    // It had no line before, and the program has rewritten its file since.
+                    _ => place.remove(&now)?,
                 }
             };
             write_and_tell(place.path(), &back, reload)?;

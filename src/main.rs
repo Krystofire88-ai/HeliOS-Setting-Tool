@@ -1,5 +1,20 @@
 //! helios: change a setting once, and every program follows.
 
+/// Like Rust's own, but without its crash when nobody reads on, as in `helios check | head`.
+/// The program goes on, so a change is never left half done.
+macro_rules! println {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($text)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 mod color;
 mod files;
 mod find;
@@ -35,6 +50,8 @@ helios: change a setting once, and every program follows
   accent       a color
   font         a font you have installed, and font_size for its size
   cursor       the theme of the mouse cursor
+  sounds       on or off: notifications, volume keys, the terminal's bell
+  sound_volume how loud they are, from 0 to 100
   theme        the colors of everything, and the wallpaper if the theme has one. The files in ~/Settings/themes
   file_picker  which window opens when an app asks for a file
   startup      what starts when you log in. Only in the file, one line for each,
